@@ -259,10 +259,11 @@ export function initGeneralForm(loadConfig, saveConfig) {
      * @throws Will throw if validation fails.
      */
     async function save() {
-        const updated = {
-            webhook_key: webhookKeyInput.value,
-            grabs_retention_days: parseInt(retentionDaysInput.value, 10),
-        }
+    const updated = {
+        // Read-only in the UI; the server rejects webhook_key changes on this endpoint
+        webhook_key: getApiKey() || '',
+        grabs_retention_days: parseInt(retentionDaysInput.value, 10),
+    }
         if (!updated.grabs_retention_days || updated.grabs_retention_days < 0)
             updated.grabs_retention_days = 30
 

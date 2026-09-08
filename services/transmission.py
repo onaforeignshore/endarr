@@ -86,9 +86,11 @@ class TransmissionClient(DownloadClient):
                 "total_size": t.total_size,
                 "added_on": t.added_date.timestamp(),
                 "progress": t.progress / 100.0,
-                "state": t.status,
+                "state": self._map_state(t.status),
                 "ratio": t.ratio,
                 "seeding_time": t.seeding_time,
+                "total_uploaded": getattr(t, "uploaded_ever", 0) or 0,
+                "last_activity": getattr(t, "activity_date", None).timestamp() if getattr(t, "activity_date", None) else 0,
                 "upspeed": t.rate_upload,
                 "dlspeed": t.rate_download,
                 "num_seeds": t.seeds_connected,
@@ -96,6 +98,29 @@ class TransmissionClient(DownloadClient):
                 "tags": t.labels if hasattr(t, "labels") else [],
             })
         return result
+
+    @staticmethod
+    def _map_state(status: str) -> str:
+        """Map a Transmission status string to a canonical Endarr state.
+
+        Args:
+            status: transmission_rpc status string (e.g. "downloading").
+
+        Returns:
+            Canonical state string (stalled_download, downloading, ...).
+        """
+        mapping = {
+            "stopped": "stopped",
+            "check pending": "checking",
+            "checking": "checking",
+            "download pending": "downloading",
+            "downloading": "downloading",
+            "stalled download": "stalled_download",
+            "stalled": "stalled_download",
+            "seed pending": "seeding",
+            "seeding": "seeding",
+        }
+        return mapping.get(str(status).strip().lower(), "unknown")
 
     def get_torrent_files(self, torrent_hash: str) -> List[Dict[str, Any]]:
         """Get file list for a torrent.

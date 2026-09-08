@@ -32,6 +32,19 @@ services:
 Create a configuration file (you can start from the [config.sample.yaml](config.sample.yaml) provided in the repository).
 The file can be placed anywhere; adjust the volume mount above to point to its actual location.
 
+## API Key (First Boot)
+
+On first start, Endarr generates a secure random API key and prints it to the container log:
+
+```bash
+docker logs endarr | grep "Generated new API key"
+```
+
+Paste this key into the WebUI when prompted (it is stored in your browser's local storage).
+Use the same key in the webhook URLs you configure in your *Arr apps. You can rotate the key at any time from **Settings → General**.
+
+> **Note:** There is intentionally no unauthenticated endpoint that returns the API key. If you lose it, delete the `webhook_key` line from `config.yaml` and restart the container to generate a new one.
+
 ## Webhook Setup in \*Arr
 
 In each \*Arr (Radarr, Sonarr, Lidarr), add a webhook:
@@ -40,7 +53,26 @@ In each \*Arr (Radarr, Sonarr, Lidarr), add a webhook:
 - URL: `http://endarr:7070/arr?apikey=your-secret-key`
 - Events: `On Grab`, as well as `On Download` or `On File Import`
 
-## Healthcheck
+## TLS
+
+Endarr listens on plain HTTP by default. Either terminate TLS at your reverse proxy (recommended), or mount certificates and set the environment variables (both are required):
+
+```yaml
+environment:
+    - ENDARR_TLS_CERT=/certs/fullchain.pem
+    - ENDARR_TLS_KEY=/certs/privkey.pem
+volumes:
+    - ./certs:/certs:ro
+```
+
+## Reverse Proxy Notes
+
+Endarr's CSRF protection compares the browser's `Origin` header against the `Host` header. Your reverse proxy must forward the original host:
+
+- **nginx**: `proxy_set_header Host $host;`
+- **Traefik / Caddy**: pass-through by default, no action needed.
+
+If UI saves fail with `403 Cross-origin request rejected`, this header is being rewritten.
 
 The container includes a healthcheck that polls `/health` every 30 seconds.
 

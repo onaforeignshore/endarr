@@ -114,6 +114,7 @@ export function initIntegrationsForm(loadConfig, saveConfig, apiCall) {
                 body: JSON.stringify({
                     type: client.type,
                     url: client.url,
+                    id: client.id || null,
                     api_key: client.api_key,
                 }),
             })
@@ -199,7 +200,7 @@ export function initIntegrationsForm(loadConfig, saveConfig, apiCall) {
              <div class="form-group">
                  <label for="modalArrApiKey">API Key</label>
                  <div class="password-wrapper">
-                 <input type="password" id="modalArrApiKey" value="${escapeHtml(client?.api_key || '')}" placeholder="API key from ARR settings" aria-label="API Key" data-field="arrs.api_key">
+                 <input type="password" id="modalArrApiKey" value="" placeholder="Leave blank to keep existing key" aria-label="API Key" data-field="arrs.api_key">
                      <button type="button" class="toggle-password" aria-label="Toggle API key visibility"><i class="fas fa-eye"></i></button>
                  </div>
                  ${isEdit ? '<p class="input-note">Leave blank to keep existing key</p>' : ''}
@@ -270,6 +271,7 @@ export function initIntegrationsForm(loadConfig, saveConfig, apiCall) {
                         const testClient = {
                             type,
                             url,
+                            id: client?.id || null,
                             api_key: apiKey || (isEdit ? client.api_key : ''),
                         }
                         const originalText = btnElement.innerText
@@ -334,7 +336,7 @@ export function initIntegrationsForm(loadConfig, saveConfig, apiCall) {
                         const errors = []
                         if (!name) errors.push({ field: 'arrs.name', message: 'Name is required' })
                         if (!url) errors.push({ field: 'arrs.url', message: 'URL is required' })
-                        if (!isEdit && !apiKeyValue)
+                        if (!apiKeyValue && !isEdit)
                             errors.push({ field: 'arrs.api_key', message: 'API Key is required' })
                         if (errors.length > 0) {
                             displayFormErrors(errors, document.getElementById('globalModal'))
@@ -345,9 +347,12 @@ export function initIntegrationsForm(loadConfig, saveConfig, apiCall) {
                             name,
                             enabled,
                             url,
+                            // Empty password in edit mode means "keep stored value";
+                            // the server un-redacts sentinels it receives.
                             api_key: apiKeyValue || (isEdit ? client.api_key : ''),
                             id: id,
                         }
+                        if (isEdit && client.id && client.id !== id) newClient.old_id = client.id
                         if (isEdit) {
                             // If ID changed, warn but allow
                             if (client.id !== id) {
@@ -895,7 +900,9 @@ export function initIntegrationsForm(loadConfig, saveConfig, apiCall) {
                             const el = document.getElementById(`dl_${f.name}`)
                             if (el) {
                                 let value = f.type === 'checkbox' ? el.checked : el.value.trim()
-                                // For password field in edit mode, if empty, use existing password from client
+                                // Edit mode with empty password means "keep stored
+                                // value": send the stored (redacted) entry so the
+                                // server can resolve the real credential by id.
                                 if (f.name === 'password' && isEdit && !value && client) {
                                     value = client.password || ''
                                 }
@@ -906,6 +913,7 @@ export function initIntegrationsForm(loadConfig, saveConfig, apiCall) {
                                 testClient[f.name] = value
                             }
                         })
+                        testClient.id = client?.id || null
                         if (!isValid) return false
                         const watchdogEl = document.getElementById('dl_watchdog_interval')
                         if (watchdogEl && watchdogEl.value.trim()) {
@@ -965,6 +973,10 @@ export function initIntegrationsForm(loadConfig, saveConfig, apiCall) {
                                         field: `download_clients.${f.name}`,
                                         message: `${f.label} is required`,
                                     })
+                                if (f.name === 'password' && !value && isEdit) {
+                                    // Keep the stored password (empty field in edit mode)
+                                    value = client?.password || ''
+                                }
                                 if (f.name === 'port' && value) {
                                     const port = parseInt(value, 10)
                                     if (isNaN(port) || port < 1 || port > 65535)
@@ -1003,6 +1015,12 @@ export function initIntegrationsForm(loadConfig, saveConfig, apiCall) {
                             return false
                         }
                         if (isEdit) {
+                            // Keep the existing id on edit, and preserve the
+                            // credential across a rename via old_id
+                            clientData.id = client.id || generateId()
+                            if (client.id && clientData.id !== client.id) {
+                                clientData.old_id = client.id
+                            }
                             Object.assign(downloadClients[editingDownloadIndex], clientData)
                         } else {
                             clientData.id = generateId()
@@ -1029,6 +1047,8 @@ export function initIntegrationsForm(loadConfig, saveConfig, apiCall) {
                         const el = document.getElementById(`dl_${f.name}`)
                         if (el) {
                             if (f.type === 'checkbox') el.checked = client[f.name] || false
+                            // Password fields stay empty in edit mode ("keep existing")
+                            else if (f.type === 'password') el.value = ''
                             else el.value = client[f.name] || ''
                         }
                     })

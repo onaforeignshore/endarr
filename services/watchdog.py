@@ -21,6 +21,10 @@ from services.file_scanner import has_dangerous_files
 
 logger = logging.getLogger(__name__)
 
+# Client-agnostic state strings that indicate a torrent is downloading but stalled.
+# ("stalledDL" kept for backward compatibility with unnormalized dict passthrough.)
+STALL_STATES = {"stalledDL", "stalled_download", "stalled"}
+
 
 class Watchdog:
     """Background thread that monitors a download client and applies policies."""
@@ -223,6 +227,45 @@ class Watchdog:
         db.add(blacklist)
         self.logger.info("{bold}Watchdog{reset} Blacklisted release {cyan}%s{reset} due to %s", release_title, reason)
 
+    def _delete_if_dangerous(
+        self,
+        db,
+        download: Download,
+        files: List[Dict[str, Any]],
+        name: str,
+        grab: Optional[Grab],
+    ) -> bool:
+        """Delete a torrent (and blacklist it) if its file list contains dangerous files.
+
+        Args:
+            db: Database session.
+            download: Download record to update.
+            files: File list from the download client.
+            name: Torrent name (used for the blacklist entry).
+            grab: Matching grab record (may be None).
+
+        Returns:
+            True if the torrent was deleted as malicious.
+        """
+        dangerous_exts = self.config.get("dangerous_extensions", [])
+        if not has_dangerous_files(files, dangerous_exts):
+            download.dangerous_files = 1
+            return False
+        download.dangerous_files = 2
+        download.delete_reason = "malicious"
+        self.download_client.delete_torrent(download.hash, delete_files=True)
+        blacklist = Blacklist(
+            release_title=name,
+            arr_name=grab.arr_name if grab else None,
+            indexer=grab.indexer if grab else None,
+            reason="malicious_file",
+            source="file_scanner",
+            blocked_at=time.time(),
+        )
+        db.add(blacklist)
+        self.logger.warning("{bold}Watchdog{reset} Deleted malicious torrent {cyan}%s{reset}", name)
+        return True
+
     def _handle_new_torrent(self, db, torrent_info: Dict[str, Any]) -> None:
         """Process a torrent that appears for the first time."""
         torrent_hash = torrent_info["hash"]
@@ -234,8 +277,13 @@ class Watchdog:
 
         normalized_name = normalize_release_title(name)
 
-        # Try to match grab
-        grabs = db.query(Grab).all()
+        # Try to match grab, newest first and limited to a recent window for the
+        # fuzzy passes (torrents normally appear in the client soon after grab).
+        # The ILIKE fallback below stays unbounded for slow torrents.
+        match_window = time.time() - 7 * 86400
+        grabs = db.query(Grab).filter(
+            Grab.grabbed_at > match_window
+        ).order_by(Grab.grabbed_at.desc()).all()
         grab = None
 
         # 1st pass – normalized title containment
@@ -319,32 +367,16 @@ class Watchdog:
             try:
                 files = self.download_client.get_torrent_files(torrent_hash)
                 dangerous_exts = self.config.get("dangerous_extensions", [])
-                is_dangerous = has_dangerous_files(files, dangerous_exts)
                 for f in files:
                     tf = TorrentFile(
                         hash=torrent_hash,
                         file_path=f.get("name", ""),
                         file_size=f.get("size", 0),
                         progress=f.get("progress", 0.0),
-                        is_dangerous=is_dangerous and has_dangerous_files([f], dangerous_exts),
+                        is_dangerous=has_dangerous_files([f], dangerous_exts),
                     )
                     db.add(tf)
-                if is_dangerous:
-                    download.dangerous_files = 2
-                    download.delete_reason = "malicious"
-                    self.download_client.delete_torrent(torrent_hash, delete_files=True)
-                    blacklist = Blacklist(
-                        release_title=name,
-                        arr_name=grab.arr_name if grab else None,
-                        indexer=grab.indexer if grab else None,
-                        reason="malicious_file",
-                        source="file_scanner",
-                        blocked_at=time.time(),
-                    )
-                    db.add(blacklist)
-                    self.logger.warning("{bold}Watchdog{reset} Deleted malicious torrent {cyan}%s{reset}", name)
-                else:
-                    download.dangerous_files = 1
+                self._delete_if_dangerous(db, download, files, name, grab)
             except Exception as e:
                 self.logger.error("{bold}Watchdog{reset} File scan failed for {cyan}%s{reset}: %s", torrent_hash, e)
             db.commit()
@@ -393,7 +425,10 @@ class Watchdog:
                 return
 
             normalized_name = normalize_release_title(name)
-            grabs = db.query(Grab).all()
+            match_window = time.time() - 7 * 86400
+            grabs = db.query(Grab).filter(
+                Grab.grabbed_at > match_window
+            ).order_by(Grab.grabbed_at.desc()).all()
             matched_grab = None
             for g in grabs:
                 if normalize_release_title(g.release_title) in normalized_name:
@@ -428,22 +463,33 @@ class Watchdog:
         download.total_size = torrent_info.get("total_size", download.total_size)
         download.last_check = time.time()
 
-        # Ensure file list exists
+        # Ensure file list exists, and re-scan unchecked torrents: the initial
+        # pre-emptive scan may have failed, or files may only now be visible.
         files_exist = db.query(TorrentFile).filter(TorrentFile.hash == torrent_hash).first()
-        if not files_exist:
+        if not files_exist or download.dangerous_files == 0:
             try:
                 files = self.download_client.get_torrent_files(torrent_hash)
-                for f in files:
-                    tf = TorrentFile(
-                        hash=torrent_hash,
-                        file_path=f.get("name", ""),
-                        file_size=f.get("size", 0),
-                        progress=f.get("progress", 0.0),
-                        is_dangerous=False,
-                    )
-                    db.add(tf)
-                db.commit()
-                self.logger.debug("{bold}Watchdog{reset} Fetched file list for existing torrent {cyan}%s{reset}", name)
+                dangerous_exts = self.config.get("dangerous_extensions", [])
+                if not files_exist:
+                    for f in files:
+                        tf = TorrentFile(
+                            hash=torrent_hash,
+                            file_path=f.get("name", ""),
+                            file_size=f.get("size", 0),
+                            progress=f.get("progress", 0.0),
+                            is_dangerous=has_dangerous_files([f], dangerous_exts),
+                        )
+                        db.add(tf)
+                    db.commit()
+                    self.logger.debug("{bold}Watchdog{reset} Fetched file list for existing torrent {cyan}%s{reset}", name)
+                if download.dangerous_files == 0:
+                    scan_grab = None
+                    if download.grab_id:
+                        scan_grab = db.query(Grab).filter(Grab.id == download.grab_id).first()
+                    if self._delete_if_dangerous(db, download, files, name, scan_grab):
+                        db.commit()
+                        return
+                    db.commit()
             except Exception as e:
                 self.logger.warning("{bold}Watchdog{reset} Could not fetch files for {cyan}%s{reset}: %s", name, e)
 
@@ -549,7 +595,7 @@ class Watchdog:
         stall_min_age = cleanup_cfg.get("min_age_seconds", 300)
         stall_progress_threshold = cleanup_cfg.get("min_progress", 0.05)
 
-        is_stalled = (state == "stalledDL" and progress < stall_progress_threshold and age > stall_min_age)
+        is_stalled = (state in STALL_STATES and progress < stall_progress_threshold and age > stall_min_age)
 
         policy = get_policy_for_torrent(self.config, arr_id, download.category)
         strike_threshold = policy.get("strike_threshold", 3)
@@ -599,24 +645,12 @@ class Watchdog:
                 db.commit()
                 self.logger.debug("{bold}Watchdog{reset} Torrent {cyan}%s{reset} no longer stalled, resetting strikes", name)
 
-        # Normal Deletion Policy
+        # Normal Deletion Policy (guards for min_seeders/upload_amount_bytes are
+        # handled inside the policy engine as deletion vetoes)
         should_delete = should_delete_torrent(
             torrent_info, policy, protected, download.availability_zero_since,
             import_completed=bool(download.import_completed_at)
         )
-
-        # Additional checks for advanced conditions
-        if should_delete:
-            min_seeders = policy.get("min_seeders", 0)
-            if min_seeders > 0 and seeds < min_seeders:
-                should_delete = False
-                self.logger.debug("{bold}Watchdog{reset} Torrent {cyan}%s{reset} deletion deferred: min seeders (%d) not met (current: %d)", name, min_seeders, seeds)
-            upload_bytes_threshold = policy.get("upload_amount_bytes", 0)
-            if should_delete and upload_bytes_threshold > 0:
-                total_uploaded = torrent_info.get("total_uploaded", 0)
-                if total_uploaded < upload_bytes_threshold:
-                    should_delete = False
-                    self.logger.debug("{bold}Watchdog{reset} Torrent {cyan}%s{reset} deletion deferred: upload amount (%d bytes) not met (current: %d)", name, upload_bytes_threshold, total_uploaded)
 
         self.logger.debug(
             "{bold}Watchdog{reset} Torrent {cyan}%s{reset} (%s): delete=%s, policy=%s, ratio=%.2f, seeds=%d, peers=%d, "

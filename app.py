@@ -15,11 +15,12 @@ import tempfile
 import threading
 import time
 from functools import wraps
-from typing import Any, Dict, List, Optional
+from typing import Any
+from urllib.parse import urlparse
 
-from config_loader import get_config_issues, load_config, yaml
+from config_loader import get_config_issues, load_config
 from config_loader import save_config as save_yaml_config
-from flask import Flask, jsonify, request, send_file, send_from_directory
+from flask import Flask, jsonify, redirect, request, send_file, send_from_directory
 from models.blacklist import Blacklist
 from models.database import SessionLocal, init_db
 from models.downloads import Download
@@ -37,6 +38,12 @@ from sqlalchemy import text
 from utils.logging import setup_logging
 from utils.time_utils import format_duration
 from webhook.arr_handler import handle_arr_webhook
+
+
+def generate_webhook_key(length: int = 32) -> str:
+    """Generate a secure random webhook key."""
+    alphabet = string.ascii_letters + string.digits
+    return ''.join(secrets.choice(alphabet) for _ in range(length))
 
 # -----------------------------------------------------------------------------
 # Environment detection
@@ -65,7 +72,7 @@ logger = logging.getLogger(__name__)
 # -----------------------------------------------------------------------------
 # Helper: apply sort to SQLAlchemy query
 # -----------------------------------------------------------------------------
-def apply_sort(query, model, sort_by: Optional[str], sort_order: str) -> Any:
+def apply_sort(query, model, sort_by: str | None, sort_order: str) -> Any:
     """Apply a sort to a SQLAlchemy query if column is allowed.
 
     Args:
@@ -113,8 +120,61 @@ except Exception as e:
     logger.critical("{bold}Config{reset} {red}[ERROR]{reset} Failed to load config: %s", e)
     raise
 
+def ensure_webhook_key(cfg: dict[str, Any], cfg_path: str) -> str:
+    """Generate and persist an API key on first boot.
+
+    If the config has no webhook_key, generate a secure random key, persist it
+    to the config file, and print it to the log so the operator can retrieve it
+    via `docker logs`. The key is never served over HTTP.
+
+    Args:
+        cfg: The loaded configuration dictionary (modified in-place).
+        cfg_path: Path to the config file for persistence.
+
+    Returns:
+        The effective webhook key (existing or newly generated).
+    """
+    if cfg.get("webhook_key"):
+        return cfg["webhook_key"]
+
+    generated_key = generate_webhook_key()
+    try:
+        cfg["webhook_key"] = generated_key
+        save_yaml_config(cfg, cfg_path)
+        logger.info("=" * 62)
+        logger.info("{bold}API{reset} {green}Generated new API key:{reset} {cyan}%s{reset}", generated_key)
+        logger.info("{bold}API{reset} Copy this key into the WebUI when prompted.")
+        logger.info("{bold}API{reset} It is also used in *Arr webhook URLs:?apikey=<key>")
+        logger.info("=" * 62)
+    except OSError as e:
+        # Most likely a read-only config mount: the key exists only for this
+        # process and will change on every restart, silently breaking webhook
+        # URLs. Make this loud.
+        logger.critical(
+            "{bold}Config{reset} {red}[ERROR]{reset} Could not persist generated API key: %s", e
+        )
+        logger.critical(
+            "{bold}Config{reset} The API key will change on EVERY restart and all webhook URLs will stop working."
+        )
+        logger.critical(
+            "{bold}Config{reset} Remove the ':ro' flag from the config.yaml volume mount (first boot only)"
+            " or set webhook_key manually in config.yaml."
+        )
+        logger.info("=" * 62)
+        logger.info("{bold}API{reset} {yellow}TEMPORARY API key (not persisted):{reset} {cyan}%s{reset}", generated_key)
+        logger.info("=" * 62)
+    return generated_key
+
+
 init_db()
 logger.info("{bold}Database{reset} Initialized")
+
+# First-boot API key generation
+webhook_key = ensure_webhook_key(config, config_path)
+config["webhook_key"] = webhook_key
+app.config["ENDARR_CONFIG"] = config
+if not webhook_key:
+    logger.warning("{bold}Config{reset} No webhook_key configured - API and webhooks are UNAUTHENTICATED until one is set.")
 
 # -----------------------------------------------------------------------------
 # Load ARR clients
@@ -153,15 +213,15 @@ for arr in arrs_config:
 download_clients = config.get("download_clients", [])
 enabled_download_clients = [dl for dl in download_clients if dl.get("enabled", True)]
 
-watchdogs: List[Watchdog] = []
-client_instances: List[DownloadClient] = []
+watchdogs: list[Watchdog] = []
+client_instances: list[DownloadClient] = []
 
 if not enabled_download_clients:
     logger.warning("{bold}DownloadClient{reset} No enabled download client found. Watchdog will not start.")
 else:
     for client_config in enabled_download_clients:
         client_type = client_config.get("type")
-        client: Optional[DownloadClient] = None
+        client: DownloadClient | None = None
 
         if client_type == "qbittorrent":
             host = client_config.get("host", "qbittorrent")
@@ -241,7 +301,7 @@ else:
 # Store client instances for webhook access
 app.config["CLIENT_INSTANCES"] = client_instances
 client_instances_by_name = {}
-for client_config, client in zip(enabled_download_clients, client_instances):
+for client_config, client in zip(enabled_download_clients, client_instances, strict=False):
     name = client_config.get("name", client_config.get("id", "unknown"))
     client_instances_by_name[name] = client
 app.config["CLIENT_INSTANCES_BY_NAME"] = client_instances_by_name
@@ -298,11 +358,11 @@ app.config["CONFIG_PATH"] = config_path
 # -----------------------------------------------------------------------------
 # Config helpers
 # -----------------------------------------------------------------------------
-def get_config() -> Dict[str, Any]:
+def get_config() -> dict[str, Any]:
     """Return the current configuration dictionary from app config."""
     return app.config["ENDARR_CONFIG"]
 
-def save_config(config_dict: Dict[str, Any]) -> None:
+def save_config(config_dict: dict[str, Any]) -> None:
     """Save configuration to YAML file and update in‑memory config.
 
     Args:
@@ -330,13 +390,35 @@ def require_apikey(f):
         webhook_key = get_config().get("webhook_key", "")
         if webhook_key:
             key = request.args.get("apikey") or request.headers.get("X-Api-Key")
-            if key != webhook_key:
+            if not key or not secrets.compare_digest(key, webhook_key):
                 logger.warning("{bold}API{reset} {yellow}[UNAUTHORIZED]{reset} Invalid API key from {cyan}%s{reset} for %s %s",
                                request.remote_addr, request.method, request.path)
                 return jsonify({"error": "Unauthorized"}), 401
         logger.debug("{bold}API{reset} Authenticated request: %s %s from %s", request.method, request.path, request.remote_addr)
         return f(*args, **kwargs)
     return decorated
+
+# -----------------------------------------------------------------------------
+# CSRF protection: reject state-changing cross-origin browser requests.
+# API clients (curl, *Arr webhooks) are unaffected; they never send Origin.
+# -----------------------------------------------------------------------------
+@app.before_request
+def _csrf_guard():
+    """Reject state-changing requests whose Origin mismatches the Host."""
+    if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+        origin = request.headers.get("Origin")
+        if origin:
+            try:
+                origin_host = urlparse(origin).netloc
+            except ValueError:
+                origin_host = None
+            host = request.headers.get("Host", "")
+            if not origin_host or origin_host != host:
+                logger.warning("{bold}API{reset} {yellow}[FORBIDDEN]{reset} Cross-origin %s from %s (Origin=%s)",
+                               request.path, request.remote_addr, origin)
+                return jsonify({"error": "Cross-origin request rejected"}), 403
+    return None
+
 
 # -----------------------------------------------------------------------------
 # Static & core endpoints
@@ -352,6 +434,10 @@ def health():
 def serve_ui(filename: str = 'index.html'):
     """Serve static UI files."""
     return send_from_directory('ui', filename)
+
+@app.route("/")
+def root():
+    return redirect("/ui")
 
 # -----------------------------------------------------------------------------
 # System information endpoints
@@ -396,7 +482,7 @@ def api_status():
         arr_clients_status.append({"name": name, "connected": connected})
 
     status = {
-        "version": "0.1.7",
+        "version": "0.1.9",
         "download_clients": download_clients_status,
         "arr_clients": arr_clients_status,
         "uptime": uptime_str
@@ -562,24 +648,67 @@ def api_logs_clear():
 # -----------------------------------------------------------------------------
 # Configuration endpoints
 # -----------------------------------------------------------------------------
-@app.route("/api/v1/public_key", methods=["GET"])
-def api_public_key():
-    """Return the webhook key (no authentication required)."""
-    webhook_key = get_config().get("webhook_key", "")
-    if webhook_key:
-        logger.info("{bold}API{reset} Public key requested from {cyan}%s{reset}", request.remote_addr)
-        return jsonify({"webhook_key": webhook_key})
-    else:
-        logger.warning("{bold}API{reset} Public key requested but none configured")
-        return jsonify({"webhook_key": None})
+# Sentinel value used to redact secrets in API responses. The UI echoes it back
+# unchanged; the server replaces it with the stored value before saving.
+SECRET_SENTINEL = "__ENDARR_REDACTED__"
+
+
+def redact_config_secrets(config: dict[str, Any]) -> dict[str, Any]:
+    """Return a copy of the config with secrets replaced by a sentinel.
+
+    Args:
+        config: Configuration dictionary.
+
+    Returns:
+        Deep copy with api_key/password fields redacted.
+    """
+    import copy
+    safe = copy.deepcopy(config)
+    for arr in safe.get("arrs", []) or []:
+        if isinstance(arr, dict) and arr.get("api_key"):
+            arr["api_key"] = SECRET_SENTINEL
+    for client in safe.get("download_clients", []) or []:
+        if isinstance(client, dict) and client.get("password"):
+            client["password"] = SECRET_SENTINEL
+    return safe
+
+
+def unredact_config_secrets(new_config: dict[str, Any]) -> None:
+    """Replace sentinel values in new_config with the stored secrets (in-place).
+
+    Clients renamed in the UI may carry an ``old_id`` field; it is used as a
+    fallback lookup so a rename does not wipe the stored credential, and the
+    field is stripped afterwards so it never reaches config.yaml.
+
+    Args:
+        new_config: Incoming configuration dictionary to fix up.
+    """
+    current = get_config()
+    current_arrs = {a.get("id"): a for a in (current.get("arrs", []) or []) if isinstance(a, dict)}
+    for arr in new_config.get("arrs", []) or []:
+        if not isinstance(arr, dict):
+            continue
+        old_id = arr.pop("old_id", None)
+        if arr.get("api_key") == SECRET_SENTINEL:
+            existing = current_arrs.get(arr.get("id")) or (current_arrs.get(old_id, {}) if old_id else {})
+            arr["api_key"] = existing.get("api_key", "")
+    current_clients = {c.get("id"): c for c in (current.get("download_clients", []) or []) if isinstance(c, dict)}
+    for client in new_config.get("download_clients", []) or []:
+        if not isinstance(client, dict):
+            continue
+        old_id = client.pop("old_id", None)
+        if client.get("password") == SECRET_SENTINEL:
+            existing = current_clients.get(client.get("id")) or (current_clients.get(old_id, {}) if old_id else {})
+            client["password"] = existing.get("password", "")
+
 
 @app.route("/api/v1/config", methods=["GET"])
 @require_apikey
 def api_get_config():
-    """Return the entire configuration."""
+    """Return the configuration with secrets redacted."""
     config = get_config()
     logger.info("{bold}API{reset} {green}[SUCCESS]{reset} Config fetched (keys: %s)", list(config.keys()))
-    return jsonify(config)
+    return jsonify(redact_config_secrets(config))
 
 @app.route("/api/v1/config", methods=["POST"])
 @require_apikey
@@ -594,6 +723,10 @@ def api_post_config():
         if key not in new_config:
             logger.warning("{bold}API{reset} {yellow}[BAD REQUEST]{reset} Missing required key '%s' in config from %s", key, request.remote_addr)
             return jsonify({"error": f"Missing required key: {key}"}), 400
+    # Never allow the API key to be changed through the generic config endpoint
+    new_config["webhook_key"] = get_config().get("webhook_key", "")
+    # Restore redacted secrets from the stored config
+    unredact_config_secrets(new_config)
     try:
         save_config(new_config)
         logger.info("{bold}API{reset} {green}[SUCCESS]{reset} Config updated by %s", request.remote_addr)
@@ -620,12 +753,12 @@ def api_config_deprecated():
 @app.route("/api/v1/config/migrate_legacy", methods=["POST"])
 @require_apikey
 def api_config_migrate_legacy():
-    """Remove all deprecated legacy fields from the config."""
+    """Convert legacy seeding policy fields to the calculated policy."""
     from config_loader import load_config, yaml
     config_path = app.config.get("CONFIG_PATH", os.getenv("ENDARR_CONFIG_PATH", "/app/config.yaml"))
 
     # Load the existing file's data structure (with comments)
-    with open(config_path, 'r') as f:
+    with open(config_path) as f:
         data = yaml.load(f) or {}
 
     defaults = data.get("defaults", {})
@@ -633,17 +766,56 @@ def api_config_migrate_legacy():
         "ratio_goal", "seed_time_seconds", "upload_amount_bytes",
         "min_seeders", "idle_seconds", "no_availability_seconds"
     ]
-    changed = False
-    for key in legacy_keys:
-        if key in defaults:
-            del defaults[key]
-            changed = True
 
-    # Reset legacy delete_policy to "none"
+    conditions = []
+    guards = []
+    if "ratio_goal" in defaults:
+        conditions.append({"type": "ratio", "threshold": defaults.pop("ratio_goal")})
+    if "seed_time_seconds" in defaults:
+        conditions.append({"type": "time", "threshold": defaults.pop("seed_time_seconds")})
+    if "idle_seconds" in defaults:
+        conditions.append({"type": "idle", "threshold": defaults.pop("idle_seconds")})
+    if "no_availability_seconds" in defaults:
+        conditions.append({"type": "availability", "threshold": defaults.pop("no_availability_seconds")})
+    # Legacy vetoes become guards (deletion is ALLOWED only when these are met),
+    # preserving their original "don't delete until uploaded/seeded enough" semantics.
+    if "upload_amount_bytes" in defaults:
+        guards.append({"type": "min_upload", "threshold": defaults.pop("upload_amount_bytes")})
+    if "min_seeders" in defaults:
+        guards.append({"type": "min_seeders", "threshold": defaults.pop("min_seeders")})
+
     delete_policy = defaults.get("delete_policy")
     if delete_policy in ("ratio", "time", "idle", "availability", "all"):
-        defaults["delete_policy"] = "none"
+        defaults["delete_policy"] = "calculated"
+        if conditions or guards:
+            if "deletion_rules" not in defaults or not isinstance(defaults.get("deletion_rules"), dict):
+                defaults["deletion_rules"] = {}
+            # Preserve an existing operator, else mirror the legacy semantics
+            if "operator" not in defaults["deletion_rules"]:
+                defaults["deletion_rules"]["operator"] = defaults.get("operator", "any")
+            # Legacy 'all' used the flat fields as an AND list; map to conditions
+            if delete_policy == "all" and not defaults["deletion_rules"].get("conditions"):
+                defaults["deletion_rules"]["operator"] = "all"
+            if conditions:
+                defaults["deletion_rules"]["conditions"] = conditions
+            if guards:
+                defaults["deletion_rules"]["guards"] = guards
         changed = True
+    else:
+        changed = False
+        for key in legacy_keys:
+            defaults.pop(key, None)
+        if conditions or guards:
+            # Thresholds present but policy not legacy: still convert to calculated
+            defaults["delete_policy"] = "calculated"
+            if "deletion_rules" not in defaults or not isinstance(defaults.get("deletion_rules"), dict):
+                defaults["deletion_rules"] = {}
+            defaults["deletion_rules"].setdefault("operator", defaults.get("operator", "any"))
+            if conditions:
+                defaults["deletion_rules"]["conditions"] = conditions
+            if guards:
+                defaults["deletion_rules"]["guards"] = guards
+            changed = True
 
     if changed:
         # Save the modified data structure (preserves comments)
@@ -651,28 +823,9 @@ def api_config_migrate_legacy():
             yaml.dump(data, f)
         # Reload the config to update the in‑memory copy
         app.config["ENDARR_CONFIG"] = load_config(config_path)
-        logger.info("Legacy fields removed from config (comments preserved)")
+        logger.info("Legacy fields converted to calculated policy (comments preserved)")
 
     return jsonify({"status": "ok", "changed": changed})
-
-def generate_webhook_key(length: int = 32) -> str:
-    """Generate a secure random webhook key."""
-    alphabet = string.ascii_letters + string.digits
-    return ''.join(secrets.choice(alphabet) for _ in range(length))
-
-@app.route("/api/v1/webhook_key/generate", methods=["POST"])
-def api_generate_webhook_key():
-    """Generate an initial API key when none exists."""
-    config = get_config()
-    current_key = config.get("webhook_key", "")
-    if current_key:
-        return jsonify({"error": "API key already exists"}), 400
-    new_key = generate_webhook_key()
-    config["webhook_key"] = new_key
-    save_config(config)
-    app.config["ENDARR_CONFIG"]["webhook_key"] = new_key
-    logger.info("{bold}API{reset} Initial webhook key generated by %s", request.remote_addr)
-    return jsonify({"webhook_key": new_key})
 
 @app.route("/api/v1/webhook_key/reset", methods=["POST"])
 @require_apikey
@@ -701,6 +854,13 @@ def api_test_arr():
     arr_type = data.get("type")
     url = data.get("url")
     api_key = data.get("api_key")
+    # Resolve redacted sentinel to the stored API key (match by client id)
+    if api_key == SECRET_SENTINEL:
+        api_key = next(
+            (a.get("api_key", "") for a in (get_config().get("arrs") or [])
+             if isinstance(a, dict) and a.get("id") == data.get("id")),
+            "",
+        )
     if not arr_type or not url or not api_key:
         logger.warning("{bold}API{reset} {yellow}[BAD REQUEST]{reset} Missing fields in /api/v1/test_arr from %s", request.remote_addr)
         return jsonify({"error": "Missing type, url, or api_key"}), 400
@@ -731,6 +891,13 @@ def api_test_download_client():
     """Test connection to a download client (uses the same logic as initialisation)."""
     data = request.get_json()
     client_type = data.get("type")
+    # Resolve redacted sentinel to the stored password (match by client id)
+    if data.get("password") == SECRET_SENTINEL:
+        data["password"] = next(
+            (c.get("password", "") for c in (get_config().get("download_clients") or [])
+             if isinstance(c, dict) and c.get("id") == data.get("id")),
+            "",
+        )
 
     # --- qBittorrent ---
     if client_type == "qbittorrent":

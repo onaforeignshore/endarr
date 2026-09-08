@@ -2,8 +2,9 @@
 
 import json
 import logging
+import secrets
 import time
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 
 from config_loader import get_policy_for_torrent
 from flask import current_app, jsonify, request
@@ -12,7 +13,6 @@ from models.database import SessionLocal
 from models.downloads import Download
 from models.grabs import Grab
 from models.pending_import import PendingImport
-from services.download_client import DownloadClient
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +39,7 @@ def handle_arr_webhook():
     webhook_key = current_app.config.get("ENDARR_CONFIG", {}).get("webhook_key", "")
     if webhook_key:
         key = request.args.get("apikey")
-        if key != webhook_key:
+        if not key or not secrets.compare_digest(key, webhook_key):
             logger.warning("{bold}Webhook{reset} {red}[ERROR]{reset} Invalid API key from {cyan}%s{reset}", request.remote_addr)
             return jsonify({"status": "unauthorized"}), 401
 

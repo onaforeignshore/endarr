@@ -268,15 +268,22 @@ def _validate_deletion_rules(rules: Any, field: str, issues: List[ValidationIssu
     if not isinstance(conditions, list):
         _add_issue(issues, f"{field}.conditions", "Must be a list")
         return
+    float_types = ("ratio",)
+    int_types = ("time", "idle", "availability", "upload", "seeders", "min_seeders", "min_upload")
     for i, cond in enumerate(conditions):
         if not isinstance(cond, dict):
             _add_issue(issues, f"{field}.conditions[{i}]", "Must be a dictionary")
             continue
         cond_type = cond.get("type")
-        if cond_type not in ("ratio", "time"):
-            _add_issue(issues, f"{field}.conditions[{i}].type", f"Must be 'ratio' or 'time' (found {cond_type})")
+        if cond_type not in float_types + int_types:
+            _add_issue(
+                issues,
+                f"{field}.conditions[{i}].type",
+                f"Must be one of: {', '.join(float_types + int_types)} (found {cond_type})",
+            )
+            continue
         threshold = cond.get("threshold")
-        if cond_type == "ratio":
+        if cond_type in float_types:
             if not _validate_positive_float(threshold):
                 _add_issue(issues, f"{field}.conditions[{i}].threshold", f"Must be >= 0 (found {threshold})")
         else:

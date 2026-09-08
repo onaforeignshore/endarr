@@ -58,21 +58,9 @@ async function fetchLogLevel(apiKey) {
         return
     }
 
-    try {
-        const response = await fetch('/api/v1/public_key')
-        if (response.ok) {
-            const data = await response.json()
-            if (data.webhook_key) {
-                localStorage.setItem('endarr_api_key', data.webhook_key)
-                fetchLogLevel(data.webhook_key)
-                window.location.reload()
-                return
-            }
-        }
-        console.warn('No API key found. UI will show error.')
-    } catch (err) {
-        console.error('Failed to fetch public key:', err)
-    }
+    // No key available: the operator must paste the key printed to the
+    // container log on first boot. The onboarding modal handles this.
+    console.warn('No API key found. UI will show onboarding banner.')
 })()
 
 // ========== THEME TOGGLE ==========
@@ -339,13 +327,22 @@ document.querySelectorAll('.nav-item:not(.sub-item)').forEach((item) => {
 })
 
 /**
- * Show the onboarding modal for API key generation.
+ * Show the onboarding modal for entering the API key.
+ *
+ * The key is generated server-side on first boot and printed to the container
+ * log (`docker logs endarr`). The user pastes it here; it is never served over
+ * HTTP without authentication.
  * @returns {Promise<void>}
  */
 export async function showOnboardingModal() {
     const bodyHtml = `
-        <p>An API key is required to authenticate webhooks from Sonarr, Radarr, and Lidarr.</p>
-        <p>Click below to generate a secure random key.</p>
+        <p>An API key is required to authenticate this UI and webhooks from Sonarr, Radarr, and Lidarr.</p>
+        <p>On first start, Endarr generated a key and printed it to the container log. Retrieve it with:</p>
+        <p><code>docker logs endarr | grep "Generated new API key"</code></p>
+        <div class="form-group">
+            <label for="onboardingApiKey">API Key</label>
+            <input type="text" id="onboardingApiKey" class="monospace" autocomplete="off" spellcheck="false" placeholder="Paste the key from the log" aria-label="API Key">
+        </div>
         <p class="input-note">You can generate a new key at any time from Settings → General.</p>
     `
 
@@ -355,45 +352,32 @@ export async function showOnboardingModal() {
         rightButtons: [
             { text: 'Cancel', class: 'secondary-btn' },
             {
-                text: 'Generate API Key',
+                text: 'Save Key',
                 class: 'primary-btn',
                 onClick: async () => {
-                    try {
-                        const resp = await fetch('/api/v1/webhook_key/generate', { method: 'POST' })
-                        if (!resp.ok) throw new Error('Failed to generate key')
-                        const data = await resp.json()
-                        localStorage.setItem('endarr_api_key', data.webhook_key)
-                        fetchLogLevel(data.webhook_key)
-                        const successHtml = `
-                            <p>Your new API key:</p>
-                            <div class="flex-row">
-                                <input type="text" id="newApiKeyDisplay" value="${data.webhook_key}" readonly class="monospace">
-                                <button class="icon-btn-feedback" id="copyNewApiKeyBtn" title="Copy to clipboard">
-                                    <span class="btn-icon-wrapper">
-                                        <i class="far fa-copy"></i>
-                                        <i class="fas fa-check"></i>
-                                    </span>
-                                </button>
-                            </div>
-                            <p>Use this key in your *Arr webhook URL:<br>
-                            <code>http://endarr:7070/arr?apikey=${data.webhook_key}</code></p>
-                        `
+                    const input = document.getElementById('onboardingApiKey')
+                    const key = input ? input.value.trim() : ''
+                    if (!key) {
                         openModal({
-                            title: 'API Key Generated',
-                            bodyHtml: successHtml,
+                            title: 'Error',
+                            bodyHtml: '<p class="error-text">Please paste the API key from the container log.</p>',
+                            rightButtons: [{ text: 'OK', class: 'primary-btn' }],
+                        })
+                        return
+                    }
+                    try {
+                        const resp = await fetch('/api/v1/status', {
+                            headers: { 'X-Api-Key': key },
+                        })
+                        if (!resp.ok) throw new Error('Key rejected by server (check the log output)')
+                        localStorage.setItem('endarr_api_key', key)
+                        fetchLogLevel(key)
+                        openModal({
+                            title: 'API Key Saved',
+                            bodyHtml: `<p>Use this key in your *Arr webhook URL:<br>\n                            <code>http://endarr:7070/arr?apikey=${key}</code></p>`,
                             rightButtons: [{ text: 'Done', class: 'primary-btn' }],
                             onClose: () => window.location.reload(),
                         })
-                        setTimeout(() => {
-                            const copyBtn = document.getElementById('copyNewApiKeyBtn')
-                            const displayInput = document.getElementById('newApiKeyDisplay')
-                            if (copyBtn) {
-                                copyBtn.addEventListener('click', () => {
-                                    navigator.clipboard.writeText(displayInput.value)
-                                    showIconFeedback(copyBtn, 'success')
-                                })
-                            }
-                        }, 50)
                     } catch (err) {
                         openModal({
                             title: 'Error',

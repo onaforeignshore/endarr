@@ -1,6 +1,7 @@
 """Deluge client implementation."""
 
 import logging
+import time
 from typing import Any, Dict, List, Optional
 
 from deluge_client import DelugeRPCClient
@@ -69,7 +70,7 @@ class DelugeClient(DownloadClient):
         torrents = client.call("core.get_torrents_status", {}, [
             "hash", "name", "save_path", "total_size", "time_added", "progress",
             "state", "ratio", "seeding_time", "upload_payload_rate", "download_payload_rate",
-            "num_seeds", "num_peers", "label", "tracker_host"
+            "num_seeds", "num_peers", "label", "tracker_host", "total_uploaded", "time_since_transfer"
         ])
         result = []
         for h, t in torrents.items():
@@ -81,16 +82,40 @@ class DelugeClient(DownloadClient):
                 "total_size": t.get(b"total_size", 0),
                 "added_on": t.get(b"time_added", 0),
                 "progress": t.get(b"progress", 0) / 100.0,
-                "state": t.get(b"state", b"").decode(),
+                "state": self._map_state(t.get(b"state", b"").decode()),
                 "ratio": t.get(b"ratio", 0.0),
                 "seeding_time": t.get(b"seeding_time", 0),
                 "upspeed": t.get(b"upload_payload_rate", 0),
                 "dlspeed": t.get(b"download_payload_rate", 0),
+                "total_uploaded": t.get(b"total_uploaded", 0),
+                "last_activity": (time.time() - t[b"time_since_transfer"]) if t.get(b"time_since_transfer") is not None else 0,
                 "num_seeds": t.get(b"num_seeds", 0),
                 "num_peers": t.get(b"num_peers", 0),
                 "tags": [],
             })
         return result
+
+    @staticmethod
+    def _map_state(state: str) -> str:
+        """Map a Deluge state string to a canonical Endarr state.
+
+        Args:
+            state: Deluge state ("Downloading", "Seeding", ...).
+
+        Returns:
+            Canonical state string.
+        """
+        mapping = {
+            "downloading": "downloading",
+            "seeding": "seeding",
+            "paused": "stopped",
+            "checking": "checking",
+            "queued": "queued",
+            "allocating": "downloading",
+            "moving": "downloading",
+            "error": "error",
+        }
+        return mapping.get(state.strip().lower(), "unknown")
 
     def get_torrent_files(self, torrent_hash: str) -> List[Dict[str, Any]]:
         """Get file list for a torrent.

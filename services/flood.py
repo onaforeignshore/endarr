@@ -71,6 +71,19 @@ class FloodClient(DownloadClient):
         resp.raise_for_status()
         return resp.json()
 
+    # Flood status strings -> canonical Endarr states
+    STATE_MAP = {
+        "downloading": "downloading",
+        "seeding": "seeding",
+        "complete": "seeding",
+        "stopped": "stopped",
+        "pause": "stopped",
+        "checking": "checking",
+        "error": "error",
+        "metadata": "downloading",
+        "allocating": "downloading",
+    }
+
     def get_torrents(self) -> List[Dict[str, Any]]:
         """Fetch all torrents from Flood.
 
@@ -80,6 +93,10 @@ class FloodClient(DownloadClient):
         data = self._request("GET", "torrents")
         result = []
         for t in data:
+            raw_status = t["status"][0] if t["status"] else "unknown"
+            state = self.STATE_MAP.get(str(raw_status).strip().lower(), "unknown")
+            if state == "downloading" and t.get("download_rate", 0) == 0 and t.get("percent_complete", 0) < 100:
+                state = "stalled_download"
             result.append({
                 "hash": t["hash"],
                 "name": t["name"],
@@ -88,9 +105,11 @@ class FloodClient(DownloadClient):
                 "total_size": t["size_bytes"],
                 "added_on": t["date_added"],
                 "progress": t["percent_complete"] / 100.0,
-                "state": t["status"][0] if t["status"] else "unknown",
+                "state": state,
                 "ratio": t["ratio"],
                 "seeding_time": t["seeding_time"],
+                "total_uploaded": t.get("uploaded", 0),
+                "last_activity": t.get("date_added", 0),
                 "upspeed": t["upload_rate"],
                 "dlspeed": t["download_rate"],
                 "num_seeds": t["seeds_connected"],

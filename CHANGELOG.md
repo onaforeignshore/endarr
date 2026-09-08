@@ -1,3 +1,34 @@
+## [0.1.9] - 2026-09-08
+
+### Security
+
+- **Removed unauthenticated `/api/v1/public_key` endpoint** – the API key is no longer retrievable over HTTP without authentication. On first boot a secure key is generated server-side and printed to the container log; the WebUI onboarding modal now asks the user to paste it.
+- **Removed unauthenticated `/api/v1/webhook_key/generate` endpoint** – eliminates first-boot key takeover.
+- **API key comparisons now use `secrets.compare_digest`** (webhook and API auth) to prevent timing attacks.
+- **Secrets redacted in `GET /api/v1/config`** – *Arr API keys and download client passwords are replaced by a sentinel; the server restores stored values on save and resolves them for connection tests. The browser never receives real credentials.
+- **`POST /api/v1/config` no longer accepts `webhook_key` changes** – key rotation only via the authenticated `/api/v1/webhook_key/reset` endpoint.
+- **CSRF guard** – state-changing requests bearing a mismatching `Origin` header are rejected (API clients and *Arr webhooks are unaffected).
+- **Optional TLS in the container** – set `ENDARR_TLS_CERT`/`ENDARR_TLS_KEY` to serve HTTPS directly from Gunicorn; documented reverse-proxy guidance remains.
+
+### Fixed
+
+- **Calculated deletion policy now works** – `deletion_rules` conditions (`ratio`, `time`, `idle`, `availability`, `upload`, `seeders`) are actually evaluated with any/all operator semantics; previously the `calculated` policy deleted nothing. Legacy policies (`ratio`, `time`, `idle`, `availability`, `all`) are translated to the same engine, preserving existing behaviour.
+- **Legacy migration converts instead of wiping** – `/api/v1/config/migrate_legacy` now converts legacy thresholds into an equivalent `calculated` policy with `deletion_rules`, instead of resetting `delete_policy` to `none` (which silently disabled deletion after migration). `min_seeders` and `upload_amount_bytes` become **guards** (`min_seeders`/`min_upload`), preserving their original veto semantics rather than becoming inverted triggers.
+- **Upload and idle conditions now receive data** – all client adapters map `total_uploaded`/`last_activity` (previously no adapter supplied them, so `upload`/`idle` conditions could never fire).
+- **Renaming a client no longer wipes its stored credentials** – the UI sends the previous id and the server uses it as a fallback when un-redacting secrets.
+- **Read-only config mount warning** – if the generated first-boot API key cannot be persisted, Endarr logs a critical warning explaining that webhook URLs will break on every restart.
+- **TLS misconfiguration detected** – setting only one of `ENDARR_TLS_CERT`/`ENDARR_TLS_KEY` now logs an explicit error instead of silently starting without TLS.
+- **Fresh configs no longer flagged as deprecated** – `DEFAULT_CONFIG` no longer ships the legacy `delete_policy: "ratio"`.
+- **Stall detection works on all six download clients** – client adapters now map native states to canonical Endarr states (`stalled_download`, `downloading`, `seeding`, ...); stall strikes previously only fired for qBittorrent's raw `stalledDL` string. rTorrent/uTorrent also report error states and qBittorrent now provides `seeding_time`/peer fields to the policy engine.
+- **Dangerous-file scan is retried** – torrents whose initial pre-emptive scan failed (or whose files were not yet visible) are re-scanned on subsequent watchdog cycles instead of staying "unchecked" forever.
+- **Grab matching is bounded** – fuzzy grab matching now queries a recent window (7 days, newest first) instead of loading the entire grabs table every watchdog cycle.
+
+### Changed
+
+- WebUI onboarding flow requires the operator to paste the key from the container log (no unauthenticated key generation/round-trip).
+- Version string in `/api/v1/status` updated.
+- Per-ARR and per-category policy override resolution covered by tests (override matrix from the design brief).
+
 ## [0.1.8] - 2026-06-12
 
 ### Added

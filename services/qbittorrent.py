@@ -1,7 +1,6 @@
 """qBittorrent client implementation."""
 
 import logging
-import time
 from typing import Any, Dict, List, Optional
 
 import requests
@@ -76,20 +75,66 @@ class QBittorrentClient(DownloadClient):
             logger.error("{bold}QBittorrent{reset} {red}[ERROR]{reset} Login error: %s", e)
             raise
 
+    # Map qBittorrent state strings to canonical Endarr states.
+    # See: https://github.com/qbittorrent/qBittorrent/wiki/WebUI-API-(qBittorrent-4.1)
+    STATE_MAP = {
+        "error": "error",
+        "missingFiles": "error",
+        "uploading": "seeding",
+        "pausedUP": "stopped",
+        "queuedUP": "queued",
+        "stalledUP": "seeding",
+        "checkingUP": "checking",
+        "forcedUP": "seeding",
+        "allocating": "downloading",
+        "downloading": "downloading",
+        "metaDL": "downloading",
+        "pausedDL": "stopped",
+        "queuedDL": "queued",
+        "stalledDL": "stalled_download",
+        "checkingDL": "checking",
+        "forcedDL": "downloading",
+        "checkingResumeData": "checking",
+        "moving": "downloading",
+        "unknown": "unknown",
+    }
+
     def get_torrents(self) -> List[Dict[str, Any]]:
         """Fetch all torrents from qBittorrent.
 
         Returns:
-            List of torrent dictionaries (as returned by the API).
+            List of torrent dictionaries with standardised keys.
         """
         self._ensure_login()
         try:
             resp = self.session.get(f"{self.base_url}/api/v2/torrents/info", timeout=self.timeout)
             resp.raise_for_status()
-            return resp.json()
+            torrents = resp.json()
         except Exception as e:
             logger.error("{bold}QBittorrent{reset} Failed to fetch torrents: %s", e)
             raise
+        result = []
+        for t in torrents:
+            result.append({
+                "hash": t.get("hash", ""),
+                "name": t.get("name", ""),
+                "category": t.get("category", "") or "",
+                "save_path": t.get("save_path", ""),
+                "total_size": t.get("size", 0),
+                "added_on": t.get("added_on", 0),
+                "progress": t.get("progress", 0.0),
+                "state": self.STATE_MAP.get(t.get("state", "unknown"), "unknown"),
+                "ratio": t.get("ratio", 0.0),
+                "seeding_time": t.get("seeding_time", 0),
+                "total_uploaded": t.get("uploaded", 0),
+                "last_activity": t.get("last_activity", 0),
+                "upspeed": t.get("up_speed", 0),
+                "dlspeed": t.get("dlspeed", 0),
+                "num_seeds": t.get("num_seeds", 0),
+                "num_peers": t.get("num_complete", 0) or t.get("num_peers", 0),
+                "tags": [s.strip() for s in (t.get("tags", "") or "").split(",") if s.strip()],
+            })
+        return result
 
     def get_torrent_files(self, torrent_hash: str) -> List[Dict[str, Any]]:
         """Get file list for a specific torrent.

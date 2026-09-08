@@ -83,6 +83,7 @@ defaults:
 
 # ── Calculated Policy Rules (only used when delete_policy = "calculated") ──
 # These are usually defined in the UI. You can also specify them manually here.
+# Supported condition types: ratio, time, idle, availability, upload, seeders.
 # deletion_rules:
 #   operator: "any"
 #   conditions:
@@ -90,6 +91,8 @@ defaults:
 #       threshold: 2.0
 #     - type: "time"
 #       threshold: 86400
+#     - type: "seeders"
+#       threshold: 1
 
 # ── Problematic Torrents ─────────────────────
 # Conditions that indicate a torrent is dead, stalled, or unwanted.

@@ -113,6 +113,10 @@ class UTorrentClient(DownloadClient):
                 "state": self._map_state(t[1], t[4]),
                 "ratio": t[7] / 1000.0 if t[7] else 0,
                 "seeding_time": 0,
+                # uTorrent's list API does not expose cumulative upload or last
+                # activity time; upload/last-activity conditions cannot fire here.
+                "total_uploaded": 0,
+                "last_activity": 0,
                 "upspeed": t[8],
                 "dlspeed": t[9],
                 "num_seeds": t[15],
@@ -133,15 +137,16 @@ class UTorrentClient(DownloadClient):
             State string.
         """
         if status & 1:
-            return "started"
+            # Started: downloading while incomplete, seeding when complete
+            return "downloading" if progress < 1000 else "seeding"
         if status & 2:
             return "checking"
         if status & 4:
-            return "downloading" if progress < 1000 else "seeding"
+            return "stalled_download" if progress < 1000 else "stopped"
         if status & 8:
             return "error"
         if status & 16:
-            return "paused"
+            return "stopped"
         if status & 32:
             return "queued"
         return "stopped"

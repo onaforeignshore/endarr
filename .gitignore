@@ -15,6 +15,10 @@ env/
 
 # macOS metadata
 .DS_Store
+._*
+
+# Tooling caches
+.ruff_cache/
 
 # Git
 .git/

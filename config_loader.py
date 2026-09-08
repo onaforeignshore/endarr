@@ -25,13 +25,14 @@ yaml.indent(mapping=2, sequence=4, offset=2)
 DEFAULT_CONFIG: Dict[str, Any] = {
     "webhook_key": "",
     "defaults": {
-        "delete_policy": "ratio",
+        "delete_policy": "none",
+        "operator": "any",     # "any" = OR, "all" = AND
+        "deletion_rules": {"operator": "any", "conditions": []},
         "search_on_delete": False,
         "strike_threshold": 3,
         "strike_action": "delete",
         "strike_blacklist": False,
         "policy_blacklist": False,
-        "operator": "any",     # "any" = OR, "all" = AND
         "upgrade_action": "move_category",
         "upgrade_category": "upgraded",
     },
@@ -109,7 +110,12 @@ def _ensure_arr_ids(config: Dict[str, Any]) -> None:
 _config_issues: List[ValidationIssue] = []
 
 def has_deprecated_fields(config: Dict[str, Any]) -> bool:
-    """Check if config contains legacy seeding policy fields."""
+    """Check if config contains legacy seeding policy fields.
+
+    Legacy fields are the flat threshold keys (ratio_goal, seed_time_seconds, ...)
+    and the legacy delete_policy values. The current "calculated" policy is not
+    considered deprecated.
+    """
     defaults = config.get("defaults", {})
     legacy_keys = [
         "ratio_goal", "seed_time_seconds", "upload_amount_bytes",

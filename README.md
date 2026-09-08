@@ -15,7 +15,8 @@ Endarr runs as a single Docker container and works with any download client (qBi
 ## Features
 
 - Tracks torrents from the moment they are grabbed until they are deleted
-- Enforces flexible seeding policies – ratio, seed time, idle timeout, availability, upload amount
+- Enforces flexible seeding policies – calculated condition lists (ratio, seed time, idle timeout, availability, upload amount, minimum seeders) with any/all logic
+- Supports multiple instances of the same ARR type (e.g., two Radarr instances) with unique client IDs
 - Automatically handles upgrades when a better release is imported
 - Detects and blocks dangerous file extensions (`.exe`, `.scr`, `.lnk`)
 - Protects torrents you don’t want deleted (by tag, category, or tracker domain)
@@ -37,14 +38,14 @@ Create a `docker-compose.yml`:
 ```yaml
 services:
     endarr:
-        image: endarr:latest
+        image: ghcr.io/onaforeignshore/endarr:latest
         container_name: endarr
         restart: unless-stopped
         ports:
             - '7070:7070'
         volumes:
-            - ./config.sample.yaml:/app/config.yaml:ro
-            - ./data//:data
+            - ./config.yaml:/app/config.yaml:ro
+            - ./data:/data
 ```
 
 Start the container, then open the WebUI at `http://localhost:7070`.
@@ -55,6 +56,15 @@ On first run you’ll be shown a one‑click setup to generate your API key.
 ## Documentation
 
 The full user guide is available on the **[GitHub Wiki](https://github.com/onaforeignshore/endarr/wiki)**.
+
+## Security Model
+
+- **API key**: on first boot Endarr generates a secure random API key and prints it to the container log. Retrieve it with `docker logs endarr` and paste it into the WebUI when prompted. The key is required by all `/api/v1` endpoints and by `/arr` webhooks, and is never served over HTTP without authentication.
+- **Secrets are never returned to the browser**: `*Arr` API keys and download client passwords are redacted in API responses; the UI sends a sentinel back and the server substitutes the stored value.
+- **CSRF protection**: state-changing requests with a mismatching `Origin` header are rejected.
+- **TLS**: run Endarr behind a reverse proxy with HTTPS, or set `ENDARR_TLS_CERT`/`ENDARR_TLS_KEY` to enable TLS directly in the container.
+
+For production deployments, put Endarr on a trusted network and keep the API key secret. See `deployment.md` for details.
 
 ## License
 

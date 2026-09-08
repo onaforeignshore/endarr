@@ -73,6 +73,7 @@ class RTorrentClient(DownloadClient):
             "d.complete=", "d.state=", "d.ratio=", "d.up.total=", "d.down.total=",
             "d.up.rate=", "d.down.rate=", "d.peers_complete=", "d.peers_accounted=",
             "d.is_active=", "d.is_open=", "d.message=", "d.custom1=", "d.custom=",
+            "d.timestamp.last_active=",
         ]
 
     def get_torrents(self) -> List[Dict[str, Any]]:
@@ -96,9 +97,11 @@ class RTorrentClient(DownloadClient):
                 "total_size": t[3],
                 "added_on": t[4],
                 "progress": t[5] / 1000.0 if t[5] else 0,
-                "state": self._map_state(t[6]),
+                "state": self._map_state(t[6], t[16]),
                 "ratio": float(t[7]) / 1000.0 if t[7] else 0,
                 "seeding_time": 0,
+                "total_uploaded": t[8],
+                "last_activity": t[19] if len(t) > 19 else 0,
                 "upspeed": t[10],
                 "dlspeed": t[11],
                 "num_seeds": t[12],
@@ -109,20 +112,24 @@ class RTorrentClient(DownloadClient):
         return torrents
 
     @staticmethod
-    def _map_state(state: int) -> str:
-        """Map rTorrent state integer to string.
+    def _map_state(state: int, message: str = "") -> str:
+        """Map rTorrent state integer + tracker message to a canonical state.
 
         Args:
-            state: rTorrent state code.
+            state: rTorrent state code (0 stopped, 1 verifying, 3 downloading,
+                4 seeding) combined with activity bits.
+            message: Tracker message; " Tracker: ..." indicates an error.
 
         Returns:
-            Human-readable state string.
+            Canonical state string (stalled_download, downloading, ...).
         """
+        if message and "tracker" in str(message).lower():
+            return "error"
         states = {
             0: "stopped",
             1: "checking",
             2: "checking",
-            3: "downloading",
+            3: "stalled_download",   # downloading but not exchanging data
             4: "downloading",
             5: "seeding",
             6: "seeding",
