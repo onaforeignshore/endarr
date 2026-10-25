@@ -52,3 +52,6 @@ migrations/versions/__pycache__/
 dist/
 /.pre-commit-config.yaml
 /.cz.yaml
+
+# Local agent routing note — points at ../endarr design/AGENTS.md (not published)
+/AGENTS.md
