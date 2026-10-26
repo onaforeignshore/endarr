@@ -23,6 +23,8 @@ def make_torrent(mocker, **overrides):
     torrent.peers_connected = 10
     torrent.uploaded_ever = 2048
     torrent.labels = []
+    # A plain string; unset, the Mock's auto-attribute would read as an error.
+    torrent.error_string = ''
     for name, value in overrides.items():
         setattr(torrent, name, value)
     return torrent
@@ -107,3 +109,19 @@ def test_get_torrent_files(mocker):
     assert files[0]['name'] == 'file1.mkv'
     assert files[0]['progress'] == 0.5
     assert files[1]['progress'] == 1.0
+
+
+def test_error_string_maps_to_error_state(mocker):
+    # Transmission reports failures through error_string; the status itself
+    # stays downloading/seeding/stopped, so only error_string can surface
+    # the canonical error state the watchdog's error handling keys off.
+    client = make_client(
+        mocker,
+        [make_torrent(mocker, error_string='Error: connection refused by tracker')],
+    )
+    assert client.get_torrents()[0]['state'] == 'error'
+
+
+def test_clean_torrent_keeps_status_state(mocker):
+    client = make_client(mocker, [make_torrent(mocker, status='seeding')])
+    assert client.get_torrents()[0]['state'] == 'seeding'

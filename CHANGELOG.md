@@ -2,6 +2,9 @@
 
 ### Fixed
 
+- **Watchdog survives list-valued tags** – every adapter reports `tags` as a list, but the watchdog split it as a comma-separated string, so any qBittorrent, Transmission or Flood torrent raised `AttributeError` at the protection check and its whole watchdog cycle was aborted (availability tracking, stall strikes and policy deletion never ran). A `normalize_tags` helper accepts both shapes at all five call sites.
+- **Transmission error states reach the watchdog** – Transmission reports failures through `error_string` while its status stays downloading/seeding/stopped, so the canonical `error` state never appeared and `problematic_torrents` error handling could not fire for Transmission; a non-empty `error_string` now maps to `error`.
+
 - **Flood adapter corrected against Flood's real API** – `GET /api/torrents` returns the list summary `{id, torrents: {<hash>: {...}}}` with camelCase properties, not a bare snake_case list: the adapter now unwraps it, so `get_torrents()` no longer raises on the first payload. `last_activity` comes from `dateActive` (`-1` while the torrent is active maps to now; `0` means the backend has no data and leaves idle tracking off) instead of `date_added`.
 - **Flood endpoints corrected** – delete is `POST /api/torrents/delete`, the category is set through `PATCH /api/torrents/tags` with a tag array (Flood has tags, not a label), and the file list is read from `/torrents/{hash}/contents` (there is no `/files` route).
 - **Flood reports `seeding_time` as 0** – Flood exposes no seeding-time property, so the `time` condition stays off for Flood instead of reading a key that never existed.

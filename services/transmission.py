@@ -78,6 +78,11 @@ class TransmissionClient(DownloadClient):
         torrents = client.get_torrents()
         result = []
         for t in torrents:
+            # Transmission reports failures through error_string while the
+            # status itself stays downloading/seeding/stopped; Endarr's
+            # watchdog keys error handling off the canonical "error" state.
+            error_string = getattr(t, "error_string", "") or ""
+            state = "error" if error_string else self._map_state(t.status)
             result.append({
                 "hash": t.hashString,
                 "name": t.name,
@@ -86,7 +91,7 @@ class TransmissionClient(DownloadClient):
                 "total_size": t.total_size,
                 "added_on": t.added_date.timestamp(),
                 "progress": t.progress / 100.0,
-                "state": self._map_state(t.status),
+                "state": state,
                 "ratio": t.ratio,
                 # transmission-rpc 7 names these seconds_seeding; the old
                 # 'seeding_time' alias no longer exists on Torrent.

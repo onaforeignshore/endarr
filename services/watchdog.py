@@ -26,6 +26,27 @@ logger = logging.getLogger(__name__)
 STALL_STATES = {"stalledDL", "stalled_download", "stalled"}
 
 
+def normalize_tags(raw: Any) -> List[str]:
+    """Coerce a client's tag value into a list of stripped tag strings.
+
+    Every adapter reports tags as a list (a client's native comma-separated
+    string is split at the adapter boundary); legacy dict passthroughs
+    carried the raw string.
+
+    Args:
+        raw: Tag value from a torrent dict - a list, a comma-separated
+            string, or missing/None.
+
+    Returns:
+        Non-empty, stripped tag strings.
+    """
+    if isinstance(raw, (list, tuple)):
+        return [str(t).strip() for t in raw if str(t).strip()]
+    if isinstance(raw, str):
+        return [t.strip() for t in raw.split(",") if t.strip()]
+    return []
+
+
 class Watchdog:
     """Background thread that monitors a download client and applies policies."""
 
@@ -171,8 +192,7 @@ class Watchdog:
             else:
                 duration = now - download.speed_below_threshold_since
                 if duration >= min_speed_duration and action == "delete":
-                    tags_raw = torrent_info.get("tags", "")
-                    tags = [t.strip() for t in tags_raw.split(",") if t.strip()]
+                    tags = normalize_tags(torrent_info.get("tags"))
                     cat = download.category or ""
                     if is_protected(self.config, tags, cat, ""):
                         self.logger.info(
@@ -498,8 +518,7 @@ class Watchdog:
         max_age_days = general_cleanup.get("torrent_age_days", 0)
         if max_age_days > 0:
             added_on = torrent_info.get("added_on", 0)
-            tags_raw = torrent_info.get("tags", "")
-            tags = [t.strip() for t in tags_raw.split(",") if t.strip()]
+            tags = normalize_tags(torrent_info.get("tags"))
             cat = download.category or ""
             if is_protected(self.config, tags, cat, ""):
                 self.logger.info("{bold}Watchdog{reset} Skipping age deletion of protected torrent {cyan}%s{reset}", name)
@@ -517,8 +536,7 @@ class Watchdog:
         problematic_cfg = self.config.get("problematic_torrents", {})
         state = torrent_info.get("state", "")
         if state == "error" and problematic_cfg.get("error_state_enabled", False):
-            tags_raw = torrent_info.get("tags", "")
-            tags = [t.strip() for t in tags_raw.split(",") if t.strip()]
+            tags = normalize_tags(torrent_info.get("tags"))
             cat = download.category or ""
             if is_protected(self.config, tags, cat, ""):
                 self.logger.info("{bold}Watchdog{reset} Skipping error‑state deletion of protected torrent {cyan}%s{reset}", name)
@@ -536,8 +554,7 @@ class Watchdog:
         if max_download_hours > 0 and not download.import_completed_at:
             added_on = torrent_info.get("added_on", 0)
             if added_on and (time.time() - added_on) > max_download_hours * 3600:
-                tags_raw = torrent_info.get("tags", "")
-                tags = [t.strip() for t in tags_raw.split(",") if t.strip()]
+                tags = normalize_tags(torrent_info.get("tags"))
                 cat = download.category or ""
                 if is_protected(self.config, tags, cat, ""):
                     self.logger.info("{bold}Watchdog{reset} Skipping max‑download‑time deletion of protected torrent {cyan}%s{reset}", name)
@@ -562,8 +579,7 @@ class Watchdog:
                 arr_id = grab.arr_id
 
         # Extract tags and tracker domain
-        tags_raw = torrent_info.get("tags", "")
-        tags = [t.strip() for t in tags_raw.split(",") if t.strip()]
+        tags = normalize_tags(torrent_info.get("tags"))
         tracker_domain = ""
         try:
             trackers = self.download_client.get_torrent_trackers(torrent_hash)

@@ -218,3 +218,55 @@ def test_protection_prevents_deletion(watchdog, db_session, mocker):
     watchdog.download_client.delete_torrent.assert_not_called()
     db_session.refresh(dl)
     assert dl.deleted_at is None
+
+
+def test_normalize_tags():
+    from services.watchdog import normalize_tags
+    # Adapters report tags as a list (a client's comma string is split at
+    # the adapter boundary); legacy dict passthroughs carried the string.
+    assert normalize_tags(['movies', ' 4k ']) == ['movies', '4k']
+    assert normalize_tags('movies, 4k') == ['movies', '4k']
+    assert normalize_tags('') == []
+    assert normalize_tags(None) == []
+
+
+def test_list_tags_do_not_break_protection(watchdog, db_session, mocker):
+    """qBittorrent/Transmission/Flood-style list tags must not abort the
+    protection check the way the old .split(',') did."""
+    dl = Download(
+        hash='protected2',
+        grab_id=None,
+        ignored=False,
+        import_completed_at=time.time(),
+        category='movies'
+    )
+    db_session.add(dl)
+    db_session.commit()
+
+    # Protection by tag; the torrent carries that tag as a list element.
+    watchdog.config['protection'] = {
+        'tags': ['private'],
+        'categories': [],
+        'tracker_domains': []
+    }
+    policy = {'delete_policy': 'immediate', 'policy_blacklist': False}
+    mocker.patch('services.watchdog.get_policy_for_torrent', return_value=policy)
+    mocker.patch.object(watchdog.download_client, 'delete_torrent')
+    mocker.patch.object(watchdog.download_client, 'get_torrent_trackers', return_value=[])
+
+    torrent_info = {
+        'hash': 'protected2',
+        'name': 'Tagged Torrent',
+        'category': 'movies',
+        'tags': ['private', ' movies '],
+        'ratio': 0.0,
+        'num_seeds': 0,
+        'num_peers': 0
+    }
+
+    watchdog._handle_existing_torrent(db_session, torrent_info)
+
+    # No exception, protection honoured, nothing deleted.
+    watchdog.download_client.delete_torrent.assert_not_called()
+    db_session.refresh(dl)
+    assert dl.deleted_at is None
