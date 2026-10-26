@@ -137,15 +137,18 @@ def test_webhook_grab_blacklisted_rejects_release(client, db_session, mocker):
         'eventType': 'Grab',
         'movie': {'id': 123, 'title': 'Blacklisted Movie'},
         'release': {'releaseTitle': 'Blacklisted.Movie.2024.1080p', 'quality': 'WEBDL-1080p', 'indexer': 'NZBgeek'},
+        'downloadId': 'ABCDEF123456',
     }
     resp = client.post('/arr?apikey=testkey', json=payload)
     assert resp.status_code == 200
     assert resp.json == {'status': 'blacklisted'}
 
-    # Verify reject_release was called
+    # Verify reject_release was called with the webhook's downloadId, which
+    # the queue-blocklist path matches on.
     mock_arr_client.reject_release.assert_called_once_with(
         'Blacklisted.Movie.2024.1080p',
-        reason='Blacklisted: test'
+        reason='Blacklisted: test',
+        download_id='ABCDEF123456',
     )
 
 

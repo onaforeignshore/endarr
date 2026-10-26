@@ -39,6 +39,16 @@ class ArrClient:
         session.mount('https://', HTTPAdapter(max_retries=retries))
         return session
 
+    # API route prefix set by the subclasses ("/api/v3" for Sonarr and
+    # Radarr, "/api/v1" for Lidarr).
+    _api_version: str = ""
+
+    def _prefix(self, endpoint: str) -> str:
+        """Apply the API version prefix unless the endpoint already has one."""
+        if endpoint.startswith("/api/") or not self._api_version:
+            return endpoint
+        return f"{self._api_version}{endpoint}"
+
     def _request(self, method: str, endpoint: str, **kwargs) -> Optional[Dict[str, Any]]:
         """Make an API request and return JSON response.
 
@@ -53,7 +63,7 @@ class ArrClient:
         Raises:
             RequestException: For network errors (logged, returns None).
         """
-        url = f"{self.base_url}{endpoint}"
+        url = f"{self.base_url}{self._prefix(endpoint)}"
         try:
             resp = self.session.request(method, url, timeout=self.timeout, **kwargs)
             resp.raise_for_status()
@@ -98,7 +108,7 @@ class ArrClient:
         Returns:
             True if successful (2xx), False otherwise.
         """
-        url = f"{self.base_url}{endpoint}"
+        url = f"{self.base_url}{self._prefix(endpoint)}"
         try:
             resp = self.session.delete(url, timeout=self.timeout, params=params)
             resp.raise_for_status()
@@ -121,6 +131,12 @@ class ArrClient:
             return True
         return False
 
+    # Per-app query parameter for including queue items whose media is
+    # unknown (verified 2026-10-26 against each app's QueueController on
+    # develop): the three apps spell it differently, and the base name
+    # Endarr used before - "includeUnknown" - is ignored by all of them.
+    queue_include_unknown_param: Optional[str] = None
+
     def get_queue(self, include_unknown: bool = True) -> Optional[List[Dict]]:
         """Get download queue.
 
@@ -130,7 +146,11 @@ class ArrClient:
         Returns:
             List of queue records, or None on error.
         """
-        params = {"includeUnknown": "true" if include_unknown else "false"}
+        # The API pages the queue and defaults to 10 records; ask for more
+        # explicitly instead of silently truncating.
+        params: Dict[str, Any] = {"page": 1, "pageSize": 200}
+        if self.queue_include_unknown_param:
+            params[self.queue_include_unknown_param] = "true" if include_unknown else "false"
         result = self.get("/queue", params=params)
         return result.get("records") if result else None
 
@@ -151,31 +171,85 @@ class ArrClient:
     def reject_release(
         self,
         release_title: str,
-        download_client: str = "qBittorrent",
-        reason: str = "Blacklisted by Endarr"
+        reason: str = "Blacklisted by Endarr",
+        download_id: Optional[str] = None,
     ) -> bool:
-        """Push a rejected release back to *Arr.
+        """Blocklist a grabbed release in the *Arr that sent it.
+
+        The *Arr API has no reject-by-title endpoint: POST /release/push
+        is a download-push API (its validator demands title, an URL or
+        magnet, protocol and publish date, and a valid push makes the
+        *Arr DOWNLOAD the release; Rejected/Rejections are outputs of
+        the decision engine, not inputs). Blacklisted grabs are therefore
+        blocklisted through the queue instead - verified 2026-10-26
+        against Sonarr/Radarr/Lidarr QueueController on develop:
+        DELETE /queue/{id}?blocklist=true removes the item from the
+        download client and blocklists it.
 
         Args:
-            release_title: Title of the release to reject.
-            download_client: Name of the download client.
-            reason: Rejection reason.
+            release_title: Title of the release (for logging).
+            reason: Rejection reason (logged; the queue API has no
+                per-item reason field).
+            download_id: The *Arr downloadId from the webhook payload;
+                the queue item is matched on it.
 
         Returns:
-            True if successful, False otherwise.
+            True if the queue item was blocklisted, False otherwise.
         """
-        payload = {
-            "releaseTitle": release_title,
-            "downloadClient": download_client,
-            "rejected": True,
-            "rejections": [reason]
-        }
-        result = self.post("/release/push", data=payload)
-        if result is not None:
-            logger.info("{bold}ArrClient{reset} Rejected release {cyan}%s{reset} for %s", release_title, self.base_url)
-        else:
-            logger.warning("{bold}ArrClient{reset} Failed to reject release {cyan}%s{reset}", release_title)
-        return result is not None
+        if not download_id:
+            logger.warning(
+                "{bold}ArrClient{reset} Cannot blocklist {cyan}%s{reset}: no downloadId in the webhook payload",
+                release_title,
+            )
+            return False
+        record = self._find_queue_record(download_id)
+        if record is None:
+            logger.warning(
+                "{bold}ArrClient{reset} No queue item for {cyan}%s{reset} (downloadId=%s); nothing to blocklist",
+                release_title, download_id,
+            )
+            return False
+        ok = self.delete(
+            f"/queue/{record['id']}",
+            params={"blocklist": "true", "skipRedownload": "true"},
+        )
+        if ok:
+            logger.info(
+                "{bold}ArrClient{reset} Blocklisted {cyan}%s{reset} on %s (%s)",
+                release_title, self.base_url, reason,
+            )
+        return ok
+
+    def _find_queue_record(
+        self, download_id: str, page_size: int = 200, max_pages: int = 5
+    ) -> Optional[Dict[str, Any]]:
+        """Find a queue record by its downloadId, newest first.
+
+        Args:
+            download_id: The *Arr downloadId to match (case-insensitive).
+            page_size: Records per page.
+            max_pages: Bound on the pages scanned.
+
+        Returns:
+            The queue record dict, or None when not found.
+        """
+        for page in range(1, max_pages + 1):
+            result = self.get(
+                "/queue",
+                params={
+                    "page": page,
+                    "pageSize": page_size,
+                    "sortKey": "added",
+                    "sortDirection": "descending",
+                },
+            )
+            records = (result or {}).get("records") or []
+            for record in records:
+                if str(record.get("downloadId") or "").lower() == download_id.lower():
+                    return record
+            if len(records) < page_size:
+                break
+        return None
 
     def search_for_media(self, media_type: str, media_id: int) -> bool:
         """Trigger a search based on media type.
@@ -209,6 +283,8 @@ class ArrClient:
 class SonarrClient(ArrClient):
     """Sonarr API client (v3)."""
 
+    queue_include_unknown_param = "includeUnknownSeriesItems"
+
     def __init__(self, base_url: str, api_key: str, timeout: int = 30) -> None:
         """Initialise Sonarr client.
 
@@ -220,33 +296,24 @@ class SonarrClient(ArrClient):
         super().__init__(base_url.rstrip('/'), api_key, timeout)
         self._api_version = "/api/v3"
 
-    def _request(self, method: str, endpoint: str, **kwargs) -> Optional[Dict[str, Any]]:
-        """Override base method to prepend API version."""
-        full_endpoint = f"{self._api_version}{endpoint}" if not endpoint.startswith("/api/") else endpoint
-        return super()._request(method, full_endpoint, **kwargs)
-
 
 class RadarrClient(ArrClient):
     """Radarr API client (v3)."""
+
+    queue_include_unknown_param = "includeUnknownMovieItems"
 
     def __init__(self, base_url: str, api_key: str, timeout: int = 30) -> None:
         """Initialise Radarr client."""
         super().__init__(base_url.rstrip('/'), api_key, timeout)
         self._api_version = "/api/v3"
 
-    def _request(self, method: str, endpoint: str, **kwargs) -> Optional[Dict[str, Any]]:
-        full_endpoint = f"{self._api_version}{endpoint}" if not endpoint.startswith("/api/") else endpoint
-        return super()._request(method, full_endpoint, **kwargs)
-
 
 class LidarrClient(ArrClient):
     """Lidarr API client (v1)."""
+
+    queue_include_unknown_param = "includeUnknownArtistItems"
 
     def __init__(self, base_url: str, api_key: str, timeout: int = 30) -> None:
         """Initialise Lidarr client."""
         super().__init__(base_url.rstrip('/'), api_key, timeout)
         self._api_version = "/api/v1"
-
-    def _request(self, method: str, endpoint: str, **kwargs) -> Optional[Dict[str, Any]]:
-        full_endpoint = f"{self._api_version}{endpoint}" if not endpoint.startswith("/api/") else endpoint
-        return super()._request(method, full_endpoint, **kwargs)

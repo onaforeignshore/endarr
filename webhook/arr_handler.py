@@ -133,7 +133,11 @@ def handle_grab(data: Dict[str, Any]):
                         release_title, blacklisted.reason)
             arr_client = current_app.config.get("ARR_CLIENTS", {}).get(arr_name)
             if arr_client:
-                arr_client.reject_release(release_title, reason=f"Blacklisted: {blacklisted.reason}")
+                arr_client.reject_release(
+                    release_title,
+                    reason=f"Blacklisted: {blacklisted.reason}",
+                    download_id=data.get("downloadId"),
+                )
             return jsonify({"status": "blacklisted"}), 200
 
         # Check for duplicate within last 60 seconds
