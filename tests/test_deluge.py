@@ -1,5 +1,6 @@
 import pytest
 
+from client_payloads import deluge_files_status, deluge_status
 from services.deluge import DelugeClient
 
 
@@ -11,35 +12,8 @@ def mock_deluge_client(mocker):
     return mock_connection
 
 
-def make_status(**overrides):
-    """Torrent status with the keys Deluge's core supplies.
-
-    deluge-client is used with its default decode_utf8=False, so keys and
-    string values arrive as bytes.
-    """
-    status = {
-        b'hash': b'abc123',
-        b'name': b'Test Torrent',
-        b'save_path': b'/downloads',
-        b'total_size': 1024,
-        b'time_added': 1234567890,
-        b'progress': 50.0,
-        b'state': b'Downloading',
-        b'ratio': 0.5,
-        b'seeding_time': 3600,
-        b'upload_payload_rate': 1024,
-        b'download_payload_rate': 2048,
-        b'num_seeds': 5,
-        b'num_peers': 10,
-        b'label': b'movies',
-        b'time_since_transfer': 60,
-    }
-    status.update(overrides)
-    return status
-
-
 def test_get_torrents(mock_deluge_client):
-    mock_deluge_client.call.return_value = {b'abc123': make_status()}
+    mock_deluge_client.call.return_value = {b'abc123': deluge_status()}
 
     client = DelugeClient('localhost', 58846, 'user', 'pass')
     torrents = client.get_torrents()
@@ -59,7 +33,7 @@ def test_get_torrents(mock_deluge_client):
 
 def test_last_activity_from_time_since_transfer(mock_deluge_client):
     import time
-    mock_deluge_client.call.return_value = {b'abc123': make_status()}
+    mock_deluge_client.call.return_value = {b'abc123': deluge_status()}
 
     before = time.time()
     last_activity = DelugeClient('localhost', 58846, 'user', 'pass').get_torrents()[0]['last_activity']
@@ -71,7 +45,7 @@ def test_last_activity_from_time_since_transfer(mock_deluge_client):
 def test_last_activity_never_transferred_stays_zero(mock_deluge_client):
     # Deluge reports -1 when a torrent has never transferred anything; that
     # must not become a timestamp in the future.
-    status = make_status()
+    status = deluge_status()
     status[b'time_since_transfer'] = -1
     mock_deluge_client.call.return_value = {b'abc123': status}
 
@@ -82,7 +56,7 @@ def test_last_activity_never_transferred_stays_zero(mock_deluge_client):
 def test_label_plugin_disabled_falls_back(mock_deluge_client):
     # 'label' comes from the Label plugin; Deluge faults the whole call for an
     # unknown key, so the client retries without it.
-    without_label = {k: v for k, v in make_status().items() if k != b'label'}
+    without_label = {k: v for k, v in deluge_status().items() if k != b'label'}
     mock_deluge_client.call.side_effect = [
         Exception('label'),
         {b'abc123': without_label},
@@ -98,15 +72,8 @@ def test_label_plugin_disabled_falls_back(mock_deluge_client):
 
 
 def test_get_torrent_files(mock_deluge_client):
-    # 'files' carries no progress; Deluge reports file_progress separately as
-    # a list of 0.0-1.0 fractions.
-    mock_deluge_client.call.return_value = {
-        b'files': [
-            {b'index': 0, b'path': b'Season 1/Episode.mkv', b'size': 1024, b'offset': 0},
-            {b'index': 1, b'path': b'Season 1/Episode.nfo', b'size': 256, b'offset': 1024},
-        ],
-        b'file_progress': [0.5, 1.0],
-    }
+    # 'files' carries no progress; Deluge reports file_progress separately.
+    mock_deluge_client.call.return_value = deluge_files_status()
 
     client = DelugeClient('localhost', 58846, 'user', 'pass')
     files = client.get_torrent_files('abc123')

@@ -1,14 +1,11 @@
 import pytest
+
+from client_payloads import rtorrent_file_rows, rtorrent_row
 from services.rtorrent import RTorrentClient
 
-# Row order mirrors RTorrentClient._get_torrent_fields():
-# hash, name, directory, size_bytes, completed_bytes, load_date, state,
-# complete, ratio, up.total, up.rate, down.rate, peers_complete,
-# peers_connected, message, custom1
-TORRENT_ROW = [
-    'abc123', 'Test Torrent', '/downloads', 1024, 512, 1234567890, 1, 0,
-    500, 2048, 1024, 0, 5, 10, '', 'movies',
-]
+# Row order per rTorrent's doc/xmlrpc.txt, as documented in
+# client_payloads.rtorrent_row().
+TORRENT_ROW = rtorrent_row()
 
 
 def make_server(mocker, rows, last_active=[[1234569999]]):
@@ -100,9 +97,7 @@ def test_set_torrent_category(mocker):
 
 def test_get_torrent_files(mocker):
     mock_instance = make_server(mocker, [])
-    mock_instance.f.multicall.return_value = [
-        ['dir/file.mkv', 1024, 8, 16],
-    ]
+    mock_instance.f.multicall.return_value = rtorrent_file_rows()
 
     client = RTorrentClient('localhost', 80)
     files = client.get_torrent_files('abc123')

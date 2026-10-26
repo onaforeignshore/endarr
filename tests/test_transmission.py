@@ -1,33 +1,12 @@
 import pytest
+
+from client_payloads import transmission_file_map, transmission_torrent
 from services.transmission import TransmissionClient
 
 
 def make_torrent(mocker, **overrides):
     """A torrent mock carrying only the properties transmission-rpc 7 has."""
-    torrent = mocker.Mock()
-    torrent.hashString = 'abc123'
-    torrent.name = 'Test Torrent'
-    torrent.download_dir = '/downloads'
-    torrent.total_size = 1024
-    torrent.added_date = mocker.Mock()
-    torrent.added_date.timestamp.return_value = 1234567890
-    torrent.progress = 50.0
-    torrent.status = 'downloading'
-    torrent.ratio = 0.5
-    # transmission-rpc 7 exposes seconds_seeding, not the old seeding_time.
-    torrent.seconds_seeding = 3600
-    torrent.rate_upload = 1024
-    torrent.rate_download = 2048
-    # Transmission has no connected-seed count; peers_sending_to_us stands in.
-    torrent.peers_sending_to_us = 5
-    torrent.peers_connected = 10
-    torrent.uploaded_ever = 2048
-    torrent.labels = []
-    # A plain string; unset, the Mock's auto-attribute would read as an error.
-    torrent.error_string = ''
-    for name, value in overrides.items():
-        setattr(torrent, name, value)
-    return torrent
+    return transmission_torrent(mocker, **overrides)
 
 
 def make_client(mocker, torrents):
@@ -95,12 +74,7 @@ def test_delete_torrent(mocker):
 def test_get_torrent_files(mocker):
     mock_client = mocker.patch('transmission_rpc.Client')
     mock_instance = mock_client.return_value
-    mock_instance.get_torrent_files.return_value = {
-        'abc123': [
-            {'name': 'file1.mkv', 'length': 1024, 'bytes_completed': 512},
-            {'name': 'file2.nfo', 'length': 256, 'bytes_completed': 256}
-        ]
-    }
+    mock_instance.get_torrent_files.return_value = transmission_file_map()
 
     client = TransmissionClient('localhost', 9091)
     files = client.get_torrent_files('abc123')

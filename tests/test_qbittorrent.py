@@ -1,6 +1,7 @@
 import pytest
 import requests_mock
 
+from client_payloads import qbittorrent_torrent
 from services.qbittorrent import QBittorrentClient
 
 
@@ -23,10 +24,10 @@ def test_login_failure(download_client):
 def test_get_torrents(download_client):
     with requests_mock.Mocker() as m:
         m.post("http://localhost:8080/api/v2/auth/login", text="Ok.")
-        m.get("http://localhost:8080/api/v2/torrents/info", json=[{"hash": "abc", "name": "test"}])
+        m.get("http://localhost:8080/api/v2/torrents/info", json=[qbittorrent_torrent()])
         torrents = download_client.get_torrents()
         assert len(torrents) == 1
-        assert torrents[0]["hash"] == "abc"
+        assert torrents[0]["hash"] == "abc123"
 
 def test_delete_torrent(download_client):
     with requests_mock.Mocker() as m:
@@ -37,30 +38,11 @@ def test_delete_torrent(download_client):
 
 
 def test_get_torrents_maps_api_fields(download_client):
-    # Field names exactly as GET /torrents/info returns them.
-    payload = [{
-        "hash": "abc",
-        "name": "test",
-        "category": "movies",
-        "save_path": "/downloads",
-        "size": 1024,
-        "added_on": 1234567890,
-        "progress": 0.5,
-        "state": "uploading",
-        "ratio": 0.5,
-        "seeding_time": 3600,
-        "uploaded": 2048,
-        "last_activity": 1234569999,
-        "upspeed": 1024,
-        "dlspeed": 2048,
-        "num_seeds": 5,
-        "num_leechs": 7,
-        "num_complete": 100,
-        "tags": "movies, 4k",
-    }]
+    # The builder's field names are exactly as GET /torrents/info returns
+    # them (see client_payloads.qbittorrent_torrent).
     with requests_mock.Mocker() as m:
         m.post("http://localhost:8080/api/v2/auth/login", text="Ok.")
-        m.get("http://localhost:8080/api/v2/torrents/info", json=payload)
+        m.get("http://localhost:8080/api/v2/torrents/info", json=[qbittorrent_torrent()])
         t = download_client.get_torrents()[0]
 
     assert t["upspeed"] == 1024

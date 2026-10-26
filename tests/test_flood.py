@@ -1,33 +1,7 @@
 import time
 
+from client_payloads import flood_files, flood_payload
 from services.flood import FloodClient
-
-
-def flood_payload(**overrides):
-    """One torrent exactly as Flood's GET /api/torrents returns it.
-
-    Shape: {id, torrents: {<hash>: TorrentProperties}} with camelCase keys
-    (flood: shared/types/Torrent.ts).
-    """
-    torrent = {
-        'hash': 'ABC123',
-        'name': 'Test Torrent',
-        'directory': '/downloads',
-        'sizeBytes': 1024,
-        'dateAdded': 1234567890,
-        'dateActive': 1234569999,
-        'percentComplete': 50.0,
-        'status': ['downloading'],
-        'ratio': 0.5,
-        'upTotal': 2048,
-        'upRate': 1024,
-        'downRate': 2048,
-        'seedsConnected': 5,
-        'peersConnected': 10,
-        'tags': ['movies'],
-    }
-    torrent.update(overrides)
-    return {'id': 0, 'torrents': {torrent['hash']: torrent}}
 
 
 def make_client(mocker, payload):
@@ -103,11 +77,7 @@ def test_unexpected_payload_returns_empty(mocker):
 
 
 def test_get_torrent_files(mocker):
-    client = make_client(mocker, [{
-        'path': 'Season 1/Episode.mkv',
-        'sizeBytes': 512,
-        'percentComplete': 100.0,
-    }])
+    client = make_client(mocker, flood_files())
     files = client.get_torrent_files('ABC123')
 
     assert files == [{

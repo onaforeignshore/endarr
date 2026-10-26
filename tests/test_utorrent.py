@@ -1,15 +1,11 @@
 import pytest
+
+from client_payloads import utorrent_files, utorrent_row
 from services.utorrent import UTorrentClient
 
-# Column layout from the Web UI API documentation:
-# 0 hash, 1 status, 2 name, 3 size, 4 progress (per-mille), 5 downloaded,
-# 6 uploaded, 7 ratio (per-mille), 8 upload speed, 9 download speed, 10 eta,
-# 11 label, 12 peers connected, 13 peers in swarm, 14 seeds connected,
-# 15 seeds in swarm, 16 availability, 17 queue order, 18 remaining.
-TORRENT_ROW = [
-    'abc123', 129, 'Test Torrent', 1024, 500, 512, 256, 500,
-    1024, 2048, 0, 'movies', 10, 20, 5, 50, 65536, 1, 0,
-]
+# Column layout from the Web UI API documentation, as documented in
+# client_payloads.utorrent_row().
+TORRENT_ROW = utorrent_row()
 
 
 def make_client(mocker, payload):
@@ -75,7 +71,7 @@ def test_map_state(mocker, status, progress, expected):
 
 def test_get_torrent_files(mocker):
     # Entries are [name, size, downloaded bytes, priority].
-    client = make_client(mocker, {'files': [['a.mkv', 1024, 512, 2]]})
+    client = make_client(mocker, {'files': utorrent_files()})
     files = client.get_torrent_files('abc123')
     assert files == [{'name': 'a.mkv', 'size': 1024, 'progress': 0.5}]
 
