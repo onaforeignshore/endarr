@@ -1,6 +1,7 @@
 """Flood client implementation (REST API)."""
 
 import logging
+import time
 from typing import Any, Dict, List, Optional
 
 import requests
@@ -71,7 +72,10 @@ class FloodClient(DownloadClient):
         resp.raise_for_status()
         return resp.json()
 
-    # Flood status strings -> canonical Endarr states
+    # Flood status strings -> canonical Endarr states. Flood's status field is
+    # an array that can also carry the modifiers "active"/"inactive"; those are
+    # not states Endarr tracks, so get_torrents takes the first entry this map
+    # knows instead of blindly the first element.
     STATE_MAP = {
         "downloading": "downloading",
         "seeding": "seeding",
@@ -87,34 +91,67 @@ class FloodClient(DownloadClient):
     def get_torrents(self) -> List[Dict[str, Any]]:
         """Fetch all torrents from Flood.
 
+        Flood answers ``GET /api/torrents`` with a list summary
+        ``{id, torrents: {<hash>: TorrentProperties}}`` and camelCase
+        property names (flood: shared/types/Torrent.ts).
+
         Returns:
             List of torrent dictionaries with standardised keys.
         """
         data = self._request("GET", "torrents")
+        torrents = data.get("torrents") if isinstance(data, dict) else None
+        if not isinstance(torrents, dict):
+            logger.error(
+                "Flood: unexpected torrent list payload (%s), expected "
+                "{id, torrents}; check the server version",
+                type(data).__name__,
+            )
+            return []
+
+        now = time.time()
         result = []
-        for t in data:
-            raw_status = t["status"][0] if t["status"] else "unknown"
-            state = self.STATE_MAP.get(str(raw_status).strip().lower(), "unknown")
-            if state == "downloading" and t.get("download_rate", 0) == 0 and t.get("percent_complete", 0) < 100:
+        for hash_key, t in torrents.items():
+            statuses = [str(s).strip().lower() for s in (t.get("status") or [])]
+            state = next(
+                (self.STATE_MAP[s] for s in statuses if s in self.STATE_MAP),
+                "unknown",
+            )
+            if (
+                state == "downloading"
+                and t.get("downRate", 0) == 0
+                and t.get("percentComplete", 0) < 100
+            ):
                 state = "stalled_download"
+
+            tags = list(t.get("tags") or [])
+            # dateActive is "last time the torrent was active": -1 while it is
+            # active now, 0 when the backend has no data. Endarr computes idle
+            # as now - last_activity only when the value is > 0, so 0 leaves
+            # idle tracking off for that torrent rather than firing it.
+            date_active = t.get("dateActive", 0)
+            if date_active == -1:
+                date_active = now
+
             result.append({
-                "hash": t["hash"],
-                "name": t["name"],
-                "category": t.get("label", ""),
-                "save_path": t["directory"],
-                "total_size": t["size_bytes"],
-                "added_on": t["date_added"],
-                "progress": t["percent_complete"] / 100.0,
+                "hash": t.get("hash", hash_key),
+                "name": t.get("name", ""),
+                "category": tags[0] if tags else "",
+                "save_path": t.get("directory", ""),
+                "total_size": t.get("sizeBytes", 0),
+                "added_on": t.get("dateAdded", 0),
+                "progress": t.get("percentComplete", 0) / 100.0,
                 "state": state,
-                "ratio": t["ratio"],
-                "seeding_time": t["seeding_time"],
-                "total_uploaded": t.get("uploaded", 0),
-                "last_activity": t.get("date_added", 0),
-                "upspeed": t["upload_rate"],
-                "dlspeed": t["download_rate"],
-                "num_seeds": t["seeds_connected"],
-                "num_peers": t["peers_connected"],
-                "tags": t.get("tags", []),
+                "ratio": t.get("ratio", 0.0),
+                # Flood exposes no seeding-time property; report 0 (as rTorrent
+                # and uTorrent do) so the 'time' condition never fires here.
+                "seeding_time": 0,
+                "total_uploaded": t.get("upTotal", 0),
+                "last_activity": date_active,
+                "upspeed": t.get("upRate", 0),
+                "dlspeed": t.get("downRate", 0),
+                "num_seeds": t.get("seedsConnected", 0),
+                "num_peers": t.get("peersConnected", 0),
+                "tags": tags,
             })
         return result
 
@@ -127,13 +164,22 @@ class FloodClient(DownloadClient):
         Returns:
             List of file dictionaries with keys: name, size, progress.
         """
-        data = self._request("GET", f"torrents/{torrent_hash}/files")
+        # Flood lists file properties under /contents (GET /api/torrents/
+        # {hash}/files does not exist) with camelCase keys.
+        data = self._request("GET", f"torrents/{torrent_hash}/contents")
+        if not isinstance(data, list):
+            logger.error(
+                "Flood: unexpected contents payload for %s (%s)",
+                torrent_hash,
+                type(data).__name__,
+            )
+            return []
         result = []
         for f in data:
             result.append({
-                "name": f["path"],
-                "size": f["size_bytes"],
-                "progress": f["percent_complete"] / 100.0,
+                "name": f.get("path", ""),
+                "size": f.get("sizeBytes", 0),
+                "progress": f.get("percentComplete", 0) / 100.0,
             })
         return result
 
@@ -144,7 +190,8 @@ class FloodClient(DownloadClient):
             torrent_hash: Hash of the torrent.
             delete_files: If True, also delete data.
         """
-        self._request("DELETE", "torrents", json={
+        # Flood: POST /api/torrents/delete (DELETE /api/torrents is not a route)
+        self._request("POST", "torrents/delete", json={
             "hashes": [torrent_hash],
             "deleteData": delete_files,
         })
@@ -157,9 +204,11 @@ class FloodClient(DownloadClient):
             torrent_hash: Hash of the torrent.
             category: Category name.
         """
-        self._request("PATCH", "torrents", json={
+        # Flood has tags, not a label: PATCH /api/torrents/tags with an array.
+        # Flood rejects any tag containing a comma.
+        self._request("PATCH", "torrents/tags", json={
             "hashes": [torrent_hash],
-            "label": category,
+            "tags": [category],
         })
         logger.info("{bold}Flood{reset} Set label of {cyan}%s{reset} to {cyan}%s{reset}", torrent_hash, category)
 

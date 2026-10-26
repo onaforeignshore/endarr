@@ -1,3 +1,11 @@
+## [Unreleased]
+
+### Fixed
+
+- **Flood adapter corrected against Flood's real API** – `GET /api/torrents` returns the list summary `{id, torrents: {<hash>: {...}}}` with camelCase properties, not a bare snake_case list: the adapter now unwraps it, so `get_torrents()` no longer raises on the first payload. `last_activity` comes from `dateActive` (`-1` while the torrent is active maps to now; `0` means the backend has no data and leaves idle tracking off) instead of `date_added`.
+- **Flood endpoints corrected** – delete is `POST /api/torrents/delete`, the category is set through `PATCH /api/torrents/tags` with a tag array (Flood has tags, not a label), and the file list is read from `/torrents/{hash}/contents` (there is no `/files` route).
+- **Flood reports `seeding_time` as 0** – Flood exposes no seeding-time property, so the `time` condition stays off for Flood instead of reading a key that never existed.
+
 ## [0.1.9] - 2026-09-08
 
 ### Security
