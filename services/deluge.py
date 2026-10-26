@@ -76,9 +76,11 @@ class DelugeClient(DownloadClient):
         try:
             torrents = client.call("core.get_torrents_status", {}, keys)
         except Exception:
-            # 'label' is contributed by the Label plugin, and Deluge faults the
-            # whole call when a requested key is unknown - retry without it so
-            # a plugin-less daemon still reports its torrents.
+            # 'label' is contributed by the Label plugin. Current Deluge
+            # routes unknown keys through the plugin manager and drops them
+            # (verified against torrentmanager.separate_keys), but the call
+            # can still fault on daemons where the plugin is absent - retry
+            # without 'label' so a plugin-less daemon reports its torrents.
             logger.debug("{bold}Deluge{reset} Retrying without 'label' (Label plugin disabled?)")
             torrents = client.call(
                 "core.get_torrents_status", {}, [k for k in keys if k != "label"]
