@@ -124,7 +124,12 @@ class RTorrentClient(DownloadClient):
             # message, custom1.
             size_bytes = t[3] or 0
             torrents.append({
-                "hash": t[0],
+                # d.hash returns the info hash in UPPERCASE hex. Endarr stores
+                # and matches hashes lowercase (the *Arr downloadId flow and
+                # pending_imports lower them), and rTorrent resolves targets
+                # case-insensitively (DownloadList::find_hex decodes hex to
+                # binary before comparing), so normalise here.
+                "hash": str(t[0]).lower(),
                 "name": t[1],
                 "save_path": t[2],
                 "total_size": t[3],
@@ -225,7 +230,10 @@ class RTorrentClient(DownloadClient):
             category: Category name.
         """
         server = self._connect()
-        server.d.set_custom1(torrent_hash, category)
+        # Stock rTorrent registers the setter as d.custom1.set; there is no
+        # d.set_custom1 command (verified against src/command_download.cc and
+        # the command reference, 2026-10-26).
+        server.d.custom1.set(torrent_hash, category)
         logger.info("{bold}rTorrent{reset} Set label of {cyan}%s{reset} to {cyan}%s{reset}", torrent_hash, category)
 
     def get_torrent_trackers(self, torrent_hash: str) -> List[Dict[str, Any]]:

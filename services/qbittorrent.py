@@ -219,7 +219,15 @@ class QBittorrentClient(DownloadClient):
                 timeout=self.timeout,
             )
             resp.raise_for_status()
-            return resp.json()
+            trackers = resp.json()
+            # qBittorrent prepends pseudo-rows for DHT, PeX and LSD (tier -1,
+            # urls like "** [DHT] **") before the real trackers; they carry no
+            # announce URL and would poison the watchdog's tracker-domain
+            # extraction (verified against torrentscontroller.cpp).
+            return [
+                t for t in trackers
+                if not str(t.get("url", "")).startswith("**") and t.get("tier", 0) >= 0
+            ]
         except Exception as e:
             logger.error("{bold}QBittorrent{reset} Failed to fetch trackers for {cyan}%s{reset}: %s", torrent_hash, e)
             raise

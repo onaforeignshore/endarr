@@ -1,6 +1,6 @@
 import pytest
 
-from client_payloads import transmission_file_map, transmission_torrent
+from client_payloads import transmission_files, transmission_torrent, transmission_trackers
 from services.transmission import TransmissionClient
 
 
@@ -72,17 +72,37 @@ def test_delete_torrent(mocker):
 
 
 def test_get_torrent_files(mocker):
+    # transmission-rpc 7 has no Client.get_torrent_files; file data lives on
+    # the Torrent object returned by get_torrents.
+    torrent = make_torrent(mocker)
+    torrent.get_files.return_value = transmission_files()
     mock_client = mocker.patch('transmission_rpc.Client')
     mock_instance = mock_client.return_value
-    mock_instance.get_torrent_files.return_value = transmission_file_map()
+    mock_instance.get_torrents.return_value = [torrent]
 
     client = TransmissionClient('localhost', 9091)
     files = client.get_torrent_files('abc123')
 
     assert len(files) == 2
     assert files[0]['name'] == 'file1.mkv'
+    assert files[0]['size'] == 1024
     assert files[0]['progress'] == 0.5
     assert files[1]['progress'] == 1.0
+
+
+def test_get_torrent_trackers_skips_empty_announce(mocker):
+    # Same story for trackers, and Transmission's first row has an empty
+    # announce URL that must not reach the watchdog.
+    torrent = make_torrent(mocker)
+    torrent.trackers = transmission_trackers()
+    mock_client = mocker.patch('transmission_rpc.Client')
+    mock_instance = mock_client.return_value
+    mock_instance.get_torrents.return_value = [torrent]
+
+    client = TransmissionClient('localhost', 9091)
+    trackers = client.get_torrent_trackers('abc123')
+
+    assert trackers == [{'url': 'https://tracker.example.com/announce'}]
 
 
 def test_error_string_maps_to_error_state(mocker):

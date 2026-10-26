@@ -174,6 +174,11 @@ class UTorrentClient(DownloadClient):
         """
         data = self._request({"action": "getfiles", "hash": torrent_hash})
         files = data.get("files", [])
+        # The documented response is ["TORRENT_HASH", [[name, size,
+        # downloaded, priority], ...]] - the hash first, then the row array.
+        # Older builds returned the bare row array, so unwrap either shape.
+        if len(files) == 2 and isinstance(files[0], str) and isinstance(files[1], list):
+            files = files[1]
         result = []
         # Entries are [name, size, downloaded bytes, priority]; the third
         # column is bytes downloaded, not a per-mille progress value.
@@ -222,7 +227,13 @@ class UTorrentClient(DownloadClient):
         for prop in props:
             if prop.get("name") == "trackers":
                 trackers_str = prop.get("value", "")
-                return [{"url": url.strip()} for url in trackers_str.split("\r\n") if url.strip()]
+                # The WebUI API docs do not pin the separator; builds have
+                # used commas and CRLF, so split on both.
+                return [
+                    {"url": url.strip()}
+                    for url in trackers_str.replace("\r\n", ",").split(",")
+                    if url.strip()
+                ]
         return []
 
     def get_torrent_by_save_path(self, path: str) -> Optional[Dict[str, Any]]:

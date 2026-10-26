@@ -24,6 +24,8 @@ def test_get_torrents(mocker):
 
     assert len(torrents) == 1
     t = torrents[0]
+    # The row carries rTorrent's uppercase d.hash; Endarr normalises to
+    # lowercase to match the *Arr downloadId / pending_imports convention.
     assert t['hash'] == 'abc123'
     assert t['name'] == 'Test Torrent'
     assert t['save_path'] == '/downloads'
@@ -92,7 +94,8 @@ def test_set_torrent_category(mocker):
     client = RTorrentClient('localhost', 80)
     client.set_torrent_category('abc123', 'movies')
 
-    mock_instance.d.set_custom1.assert_called_once_with('abc123', 'movies')
+    # Stock rTorrent's setter is d.custom1.set; d.set_custom1 does not exist.
+    mock_instance.d.custom1.set.assert_called_once_with('abc123', 'movies')
 
 
 def test_get_torrent_files(mocker):

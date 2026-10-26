@@ -1,7 +1,7 @@
 import pytest
 import requests_mock
 
-from client_payloads import qbittorrent_torrent
+from client_payloads import qbittorrent_torrent, qbittorrent_trackers
 from services.qbittorrent import QBittorrentClient
 
 
@@ -54,3 +54,20 @@ def test_get_torrents_maps_api_fields(download_client):
     assert t["last_activity"] == 1234569999
     assert t["tags"] == ["movies", "4k"]
     assert t["state"] == "seeding"
+
+
+def test_get_torrent_trackers_filters_pseudo_rows(download_client):
+    # qBittorrent prepends DHT/PeX/LSD pseudo-rows (tier -1, "** [DHT] **")
+    # before real trackers; only announce URLs may reach the watchdog.
+    with requests_mock.Mocker() as m:
+        m.post("http://localhost:8080/api/v2/auth/login", text="Ok.")
+        m.get(
+            "http://localhost:8080/api/v2/torrents/trackers",
+            json=qbittorrent_trackers(),
+        )
+        trackers = download_client.get_torrent_trackers("abc123")
+
+    assert trackers == [
+        {"url": "https://tracker.example.com/announce", "status": "Working", "tier": 0,
+         "num_peers": 10, "num_seeds": 5, "num_leeches": 5, "num_downloaded": 1, "msg": ""},
+    ]

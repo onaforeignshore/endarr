@@ -141,15 +141,20 @@ class TransmissionClient(DownloadClient):
             List of file dictionaries with keys: name, size, progress.
         """
         client = self._connect()
-        files = client.get_torrent_files(ids=[torrent_hash])
+        # transmission-rpc 7 has no Client.get_torrent_files; file data
+        # lives on the Torrent object, and 'files' is part of the default
+        # torrent-get arguments (verified against the installed 7.0.11).
+        torrents = client.get_torrents(ids=[torrent_hash])
+        if not torrents:
+            return []
         result = []
-        for file_id, file_info in files.items():
-            for f in file_info:
-                result.append({
-                    "name": f["name"],
-                    "size": f["length"],
-                    "progress": f["bytes_completed"] / f["length"] if f["length"] else 0.0,
-                })
+        for f in torrents[0].get_files():
+            size = f.size or 0
+            result.append({
+                "name": f.name,
+                "size": size,
+                "progress": (f.completed or 0) / size if size else 0.0,
+            })
         return result
 
     def delete_torrent(self, torrent_hash: str, delete_files: bool = False) -> None:
@@ -190,11 +195,14 @@ class TransmissionClient(DownloadClient):
             List of tracker dictionaries with 'url' key.
         """
         client = self._connect()
-        trackers = client.get_torrent_trackers(ids=[torrent_hash])
-        result = []
-        for t in trackers.get(torrent_hash, []):
-            result.append({"url": t["announce"]})
-        return result
+        # Same story: no Client.get_torrent_trackers in transmission-rpc 7;
+        # trackers live on the Torrent object. Transmission reports a first
+        # row with an empty announce URL; only real announce URLs matter to
+        # the watchdog's tracker-domain extraction.
+        torrents = client.get_torrents(ids=[torrent_hash])
+        if not torrents:
+            return []
+        return [{"url": t.announce} for t in torrents[0].trackers if t.announce]
 
     def get_torrent_by_save_path(self, path: str) -> Optional[Dict[str, Any]]:
         """Find torrent by save path.

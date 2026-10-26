@@ -70,8 +70,15 @@ def test_map_state(mocker, status, progress, expected):
 
 
 def test_get_torrent_files(mocker):
-    # Entries are [name, size, downloaded bytes, priority].
+    # Documented shape: ["TORRENT_HASH", [[name, size, downloaded, priority]]].
     client = make_client(mocker, {'files': utorrent_files()})
+    files = client.get_torrent_files('abc123')
+    assert files == [{'name': 'a.mkv', 'size': 1024, 'progress': 0.5}]
+
+
+def test_get_torrent_files_legacy_flat_shape(mocker):
+    # Older builds return the bare row array; both shapes must work.
+    client = make_client(mocker, {'files': [['a.mkv', 1024, 512, 2]]})
     files = client.get_torrent_files('abc123')
     assert files == [{'name': 'a.mkv', 'size': 1024, 'progress': 0.5}]
 

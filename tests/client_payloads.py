@@ -50,6 +50,22 @@ def qbittorrent_torrent(**overrides: Any) -> Dict[str, Any]:
     return torrent
 
 
+def qbittorrent_trackers() -> List[Dict[str, Any]]:
+    """Tracker list as GET /api/v2/torrents/trackers returns it.
+
+    qBittorrent prepends pseudo-rows for DHT, PeX and LSD (tier -1,
+    urls like ``** [DHT] **``) before the real trackers - see
+    torrentscontroller.cpp. The adapter must filter them out.
+    """
+    return [
+        {"url": "** [DHT] **", "status": "Disabled", "tier": -1},
+        {"url": "** [PeX] **", "status": "Disabled", "tier": -1},
+        {"url": "** [LSD] **", "status": "Disabled", "tier": -1},
+        {"url": "https://tracker.example.com/announce", "status": "Working", "tier": 0,
+         "num_peers": 10, "num_seeds": 5, "num_leeches": 5, "num_downloaded": 1, "msg": ""},
+    ]
+
+
 def qbittorrent_files(**overrides: Any) -> List[Dict[str, Any]]:
     """File entries as GET /api/v2/torrents/files returns them.
 
@@ -99,18 +115,37 @@ def transmission_torrent(mocker, **overrides: Any) -> Mock:
     return torrent
 
 
-def transmission_file_map() -> Dict[str, List[Dict[str, Any]]]:
-    """File listing as transmission-rpc's get_torrent_files answers it.
+def transmission_files() -> List[Any]:
+    """File entries as Torrent.get_files() returns them.
 
-    A {hash: [file]} map; each file carries ``name``, ``length`` and
-    ``bytes_completed`` (absolute bytes, not a fraction).
+    Real transmission-rpc 7 File NamedTuples (name, size, completed,
+    priority, selected, id); ``files`` is part of the default
+    torrent-get arguments, so get_torrents() populates it. There is
+    no Client.get_torrent_files method.
     """
-    return {
-        "abc123": [
-            {"name": "file1.mkv", "length": 1024, "bytes_completed": 512},
-            {"name": "file2.nfo", "length": 256, "bytes_completed": 256},
-        ]
-    }
+    from transmission_rpc.constants import Priority
+    from transmission_rpc.types import File
+    return [
+        File(name="file1.mkv", size=1024, completed=512,
+             priority=Priority.Normal, selected=True, id=0),
+        File(name="file2.nfo", size=256, completed=256,
+             priority=Priority.Normal, selected=True, id=1),
+    ]
+
+
+def transmission_trackers() -> List[Any]:
+    """Trackers as Torrent.trackers returns them.
+
+    Real transmission-rpc 7 Tracker objects; Transmission reports a
+    first row with an empty announce URL. There is no
+    Client.get_torrent_trackers method.
+    """
+    from transmission_rpc.torrent import Tracker
+    return [
+        Tracker(fields={"id": -1, "announce": "", "scrape": "", "tier": -1}),
+        Tracker(fields={"id": 0, "announce": "https://tracker.example.com/announce",
+                        "scrape": "https://tracker.example.com/scrape", "tier": 0}),
+    ]
 
 
 # Column indexes of the uTorrent / BitTorrent WebUI list=1 response,
@@ -175,13 +210,15 @@ def utorrent_row(**values: Any) -> List[Any]:
     return row + list(extra)
 
 
-def utorrent_files() -> List[List[Any]]:
-    """File entries as action=getfiles returns them.
+def utorrent_files() -> List[Any]:
+    """File listing as action=getfiles returns it.
 
-    Each entry is [name, size, bytes downloaded, priority] - the
-    third column is bytes, not a per-mille progress value.
+    The documented response wraps the rows: ["TORRENT_HASH",
+    [[name, size, bytes downloaded, priority], ...]] - the third
+    column is bytes, not a per-mille progress value. Older builds
+    returned the bare row array.
     """
-    return [["a.mkv", 1024, 512, 2]]
+    return ["ABC123", [["a.mkv", 1024, 512, 2]]]
 
 
 def deluge_status(**overrides: Any) -> Dict[bytes, Any]:
@@ -244,7 +281,8 @@ def rtorrent_row(**values: Any) -> List[Any]:
     stock and is probed separately.
     """
     defaults = {
-        "hash": "abc123",
+        # d.hash returns UPPERCASE hex; the adapter normalises to lowercase.
+        "hash": "ABC123",
         "name": "Test Torrent",
         "directory": "/downloads",
         "size_bytes": 1024,
