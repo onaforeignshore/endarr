@@ -2,6 +2,7 @@
 
 ### Fixed
 
+- **Grab metadata is read from the right place** – Radarr, Sonarr and Lidarr send `indexer`, `quality` and `size` inside the payload's `release` object (`release.quality` is the quality *name* string, e.g. `WEBDL-1080p`), never at the root, so every recorded grab stored an empty indexer and quality and size 0. The handler now reads `release.*` (verified against the three apps' `WebhookRelease.cs` on develop, 2026-10-26). Lidarr's Grab payload has an `albums` array rather than an `album` object, so the album-id fallback now reads it.
 - **Watchdog survives list-valued tags** – every adapter reports `tags` as a list, but the watchdog split it as a comma-separated string, so any qBittorrent, Transmission or Flood torrent raised `AttributeError` at the protection check and its whole watchdog cycle was aborted (availability tracking, stall strikes and policy deletion never ran). A `normalize_tags` helper accepts both shapes at all five call sites.
 - **Transmission error states reach the watchdog** – Transmission reports failures through `error_string` while its status stays downloading/seeding/stopped, so the canonical `error` state never appeared and `problematic_torrents` error handling could not fire for Transmission; a non-empty `error_string` now maps to `error`.
 

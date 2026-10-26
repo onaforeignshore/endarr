@@ -94,7 +94,10 @@ def handle_grab(data: Dict[str, Any]):
         release_title = data.get("release", {}).get("releaseTitle", "") or data.get("title", "")
     elif "artist" in data or "album" in data:
         arr_name = "lidarr"
-        media_id = str(data.get("artist", {}).get("id") or data.get("album", {}).get("id"))
+        # Lidarr's Grab payload has an `albums` ARRAY; `album` only exists
+        # on its Download event.
+        albums = data.get("albums") or []
+        media_id = str(data.get("artist", {}).get("id") or (albums[0].get("id") if albums else ""))
         media_type = "album"
         release_title = data.get("release", {}).get("releaseTitle", "") or data.get("title", "")
     else:
@@ -146,9 +149,14 @@ def handle_grab(data: Dict[str, Any]):
     finally:
         db.close()
 
-    indexer = data.get("indexer", "")
-    quality = data.get("quality", "")
-    size = data.get("size", 0)
+    # indexer/quality/size live on the `release` object, not at the payload
+    # root (verified against Sonarr/Radarr/Lidarr WebhookRelease.cs on
+    # develop, 2026-10-26: release.quality is the quality NAME string, e.g.
+    # "WEBDL-1080p"). Null fields are omitted from the JSON entirely.
+    release_obj = data.get("release") or {}
+    indexer = release_obj.get("indexer", "")
+    quality = release_obj.get("quality", "")
+    size = release_obj.get("size", 0) or 0
     grabbed_at = time.time()
 
     db = SessionLocal()

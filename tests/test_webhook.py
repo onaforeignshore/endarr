@@ -38,13 +38,18 @@ def test_webhook_test_event(client):
 
 
 def test_webhook_grab_radarr(client, db_session):
+    # Field locations per Radarr's WebhookGrabPayload/WebhookRelease on
+    # develop: release.releaseTitle, release.quality (a NAME string),
+    # release.indexer, release.size - nothing at the payload root.
     payload = {
         "eventType": "Grab",
         "movie": {"id": 123, "title": "Test Movie"},
-        "release": {"releaseTitle": "Test.Movie.2024.1080p"},
-        "indexer": "RARBG",
-        "quality": "1080p",
-        "size": 123456
+        "release": {
+            "releaseTitle": "Test.Movie.2024.1080p",
+            "quality": "WEBDL-1080p",
+            "indexer": "NZBgeek",
+            "size": 123456,
+        },
     }
     resp = client.post("/arr?apikey=testkey", json=payload)
     assert resp.status_code == 200
@@ -53,6 +58,26 @@ def test_webhook_grab_radarr(client, db_session):
     grab = db_session.query(Grab).first()
     assert grab.release_title == "Test.Movie.2024.1080p"
     assert grab.arr_name == "radarr"
+    assert grab.indexer == "NZBgeek"
+    assert grab.quality == "WEBDL-1080p"
+    assert grab.size == 123456
+
+
+def test_webhook_grab_lidarr_uses_artist_id(client, db_session):
+    # Lidarr's Grab payload has an `albums` array (never `album`) and its
+    # media id matches what its Download event reports: the artist id.
+    payload = {
+        "eventType": "Grab",
+        "artist": {"id": 7, "name": "Test Artist"},
+        "albums": [{"id": 456, "title": "Test Album"}],
+        "release": {"releaseTitle": "Test.Artist.Album.FLAC", "quality": "FLAC"},
+    }
+    resp = client.post("/arr?apikey=testkey", json=payload)
+    assert resp.status_code == 200
+    grab = db_session.query(Grab).first()
+    assert grab.arr_name == "lidarr"
+    assert grab.media_id == "7"
+    assert grab.quality == "FLAC"
 
 
 def test_webhook_grab_blacklisted(client, db_session):
@@ -111,10 +136,7 @@ def test_webhook_grab_blacklisted_rejects_release(client, db_session, mocker):
     payload = {
         'eventType': 'Grab',
         'movie': {'id': 123, 'title': 'Blacklisted Movie'},
-        'release': {'releaseTitle': 'Blacklisted.Movie.2024.1080p'},
-        'indexer': 'RARBG',
-        'quality': '1080p',
-        'size': 123456
+        'release': {'releaseTitle': 'Blacklisted.Movie.2024.1080p', 'quality': 'WEBDL-1080p', 'indexer': 'NZBgeek'},
     }
     resp = client.post('/arr?apikey=testkey', json=payload)
     assert resp.status_code == 200
