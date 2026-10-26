@@ -2,28 +2,41 @@ import pytest
 from services.transmission import TransmissionClient
 
 
-def test_get_torrents(mocker):
+def make_torrent(mocker, **overrides):
+    """A torrent mock carrying only the properties transmission-rpc 7 has."""
+    torrent = mocker.Mock()
+    torrent.hashString = 'abc123'
+    torrent.name = 'Test Torrent'
+    torrent.download_dir = '/downloads'
+    torrent.total_size = 1024
+    torrent.added_date = mocker.Mock()
+    torrent.added_date.timestamp.return_value = 1234567890
+    torrent.progress = 50.0
+    torrent.status = 'downloading'
+    torrent.ratio = 0.5
+    # transmission-rpc 7 exposes seconds_seeding, not the old seeding_time.
+    torrent.seconds_seeding = 3600
+    torrent.rate_upload = 1024
+    torrent.rate_download = 2048
+    # Transmission has no connected-seed count; peers_sending_to_us stands in.
+    torrent.peers_sending_to_us = 5
+    torrent.peers_connected = 10
+    torrent.uploaded_ever = 2048
+    torrent.labels = []
+    for name, value in overrides.items():
+        setattr(torrent, name, value)
+    return torrent
+
+
+def make_client(mocker, torrents):
     mock_client = mocker.patch('transmission_rpc.Client')
     mock_instance = mock_client.return_value
-    mock_torrent = mocker.Mock()
-    mock_torrent.hashString = 'abc123'
-    mock_torrent.name = 'Test Torrent'
-    mock_torrent.download_dir = '/downloads'
-    mock_torrent.total_size = 1024
-    mock_torrent.added_date = mocker.Mock()
-    mock_torrent.added_date.timestamp.return_value = 1234567890
-    mock_torrent.progress = 50.0
-    mock_torrent.status = 'downloading'
-    mock_torrent.ratio = 0.5
-    mock_torrent.seeding_time = 3600
-    mock_torrent.rate_upload = 1024
-    mock_torrent.rate_download = 2048
-    mock_torrent.seeds_connected = 5
-    mock_torrent.peers_connected = 10
-    mock_torrent.labels = []
-    mock_instance.get_torrents.return_value = [mock_torrent]
+    mock_instance.get_torrents.return_value = torrents
+    return TransmissionClient('localhost', 9091)
 
-    client = TransmissionClient('localhost', 9091)
+
+def test_get_torrents(mocker):
+    client = make_client(mocker, [make_torrent(mocker)])
     torrents = client.get_torrents()
 
     assert len(torrents) == 1
@@ -32,6 +45,39 @@ def test_get_torrents(mocker):
     assert t['name'] == 'Test Torrent'
     assert t['progress'] == 0.5
     assert t['save_path'] == '/downloads'
+    assert t['seeding_time'] == 3600
+    assert t['total_uploaded'] == 2048
+    assert t['num_seeds'] == 5
+    assert t['num_peers'] == 10
+    assert t['state'] == 'downloading'
+
+
+def test_last_activity(mocker):
+    activity = mocker.Mock()
+    activity.timestamp.return_value = 1234569999
+    client = make_client(mocker, [make_torrent(mocker, activity_date=activity)])
+    assert client.get_torrents()[0]['last_activity'] == 1234569999
+
+
+def test_no_activity_date(mocker):
+    client = make_client(mocker, [make_torrent(mocker, activity_date=None)])
+    assert client.get_torrents()[0]['last_activity'] == 0
+
+
+@pytest.mark.parametrize(
+    "status,expected",
+    [
+        ("stopped", "stopped"),
+        ("checking", "checking"),
+        ("downloading", "downloading"),
+        ("seeding", "seeding"),
+        ("seed pending", "seeding"),
+        ("download pending", "downloading"),
+        ("something else", "unknown"),
+    ],
+)
+def test_map_state(status, expected):
+    assert TransmissionClient._map_state(status) == expected
 
 
 def test_delete_torrent(mocker):

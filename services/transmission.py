@@ -88,12 +88,16 @@ class TransmissionClient(DownloadClient):
                 "progress": t.progress / 100.0,
                 "state": self._map_state(t.status),
                 "ratio": t.ratio,
-                "seeding_time": t.seeding_time,
+                # transmission-rpc 7 names these seconds_seeding; the old
+                # 'seeding_time' alias no longer exists on Torrent.
+                "seeding_time": t.seconds_seeding,
                 "total_uploaded": getattr(t, "uploaded_ever", 0) or 0,
                 "last_activity": getattr(t, "activity_date", None).timestamp() if getattr(t, "activity_date", None) else 0,
                 "upspeed": t.rate_upload,
                 "dlspeed": t.rate_download,
-                "num_seeds": t.seeds_connected,
+                # Transmission reports no connected-seed count; peers sending to
+                # us is the closest available measure.
+                "num_seeds": t.peers_sending_to_us,
                 "num_peers": t.peers_connected,
                 "tags": t.labels if hasattr(t, "labels") else [],
             })

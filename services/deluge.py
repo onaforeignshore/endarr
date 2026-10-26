@@ -67,11 +67,22 @@ class DelugeClient(DownloadClient):
             List of torrent dictionaries with standardised keys.
         """
         client = self._connect()
-        torrents = client.call("core.get_torrents_status", {}, [
+        keys = [
             "hash", "name", "save_path", "total_size", "time_added", "progress",
             "state", "ratio", "seeding_time", "upload_payload_rate", "download_payload_rate",
-            "num_seeds", "num_peers", "label", "tracker_host", "total_uploaded", "time_since_transfer"
-        ])
+            "num_seeds", "num_peers", "label", "tracker_host", "total_uploaded",
+            "time_since_transfer",
+        ]
+        try:
+            torrents = client.call("core.get_torrents_status", {}, keys)
+        except Exception:
+            # 'label' is contributed by the Label plugin, and Deluge faults the
+            # whole call when a requested key is unknown - retry without it so
+            # a plugin-less daemon still reports its torrents.
+            logger.debug("{bold}Deluge{reset} Retrying without 'label' (Label plugin disabled?)")
+            torrents = client.call(
+                "core.get_torrents_status", {}, [k for k in keys if k != "label"]
+            )
         result = []
         for h, t in torrents.items():
             result.append({
@@ -88,7 +99,14 @@ class DelugeClient(DownloadClient):
                 "upspeed": t.get(b"upload_payload_rate", 0),
                 "dlspeed": t.get(b"download_payload_rate", 0),
                 "total_uploaded": t.get(b"total_uploaded", 0),
-                "last_activity": (time.time() - t[b"time_since_transfer"]) if t.get(b"time_since_transfer") is not None else 0,
+                # time_since_transfer is -1 when the torrent has never
+                # transferred anything, which would put last_activity in the
+                # future; keep 0 (unknown) so idle tracking stays off instead.
+                "last_activity": (
+                    time.time() - t[b"time_since_transfer"]
+                    if t.get(b"time_since_transfer", -1) > 0
+                    else 0
+                ),
                 "num_seeds": t.get(b"num_seeds", 0),
                 "num_peers": t.get(b"num_peers", 0),
                 "tags": [],
@@ -127,13 +145,18 @@ class DelugeClient(DownloadClient):
             List of file dictionaries with keys: name, size, progress.
         """
         client = self._connect()
-        files = client.call("core.get_torrent_status", torrent_hash, ["files"])
+        status = client.call("core.get_torrent_status", torrent_hash, ["files", "file_progress"])
+        files = status.get(b"files", [])
+        # 'files' carries no progress (only index/path/size/offset); Deluge
+        # reports progress separately as file_progress, a list of 0.0-1.0
+        # fractions in file order.
+        progress = status.get(b"file_progress", [])
         result = []
-        for f in files.get(b"files", []):
+        for i, f in enumerate(files):
             result.append({
                 "name": f[b"path"].decode(),
                 "size": f[b"size"],
-                "progress": f[b"progress"] / 100.0,
+                "progress": progress[i] if i < len(progress) else 0.0,
             })
         return result
 
@@ -156,7 +179,9 @@ class DelugeClient(DownloadClient):
             category: Label name.
         """
         client = self._connect()
-        client.call("core.set_torrent_label", torrent_hash, category)
+        # Labels come from Deluge's Label plugin; there is no
+        # core.set_torrent_label method.
+        client.call("label.set_torrent", torrent_hash, category)
         logger.info("{bold}Deluge{reset} Set label of {cyan}%s{reset} to {cyan}%s{reset}", torrent_hash, category)
 
     def get_torrent_trackers(self, torrent_hash: str) -> List[Dict[str, Any]]:

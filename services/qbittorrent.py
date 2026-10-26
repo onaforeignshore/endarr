@@ -128,10 +128,14 @@ class QBittorrentClient(DownloadClient):
                 "seeding_time": t.get("seeding_time", 0),
                 "total_uploaded": t.get("uploaded", 0),
                 "last_activity": t.get("last_activity", 0),
-                "upspeed": t.get("up_speed", 0),
+                # qBittorrent's upload rate is 'upspeed' (no underscore) in
+                # /torrents/info; 'up_speed' only exists in /torrents/properties.
+                "upspeed": t.get("upspeed", 0),
                 "dlspeed": t.get("dlspeed", 0),
                 "num_seeds": t.get("num_seeds", 0),
-                "num_peers": t.get("num_complete", 0) or t.get("num_peers", 0),
+                # Connected leechers. This response has no 'num_peers' key:
+                # num_complete/num_incomplete are swarm totals, not connections.
+                "num_peers": t.get("num_leechs", 0),
                 "tags": [s.strip() for s in (t.get("tags", "") or "").split(",") if s.strip()],
             })
         return result

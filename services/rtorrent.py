@@ -67,14 +67,41 @@ class RTorrentClient(DownloadClient):
             raise
 
     def _get_torrent_fields(self) -> List[str]:
-        """Return the list of fields to fetch for multicall."""
+        """Return the list of fields to fetch for multicall.
+
+        Kept to commands stock rTorrent ships: asking multicall2 for a field
+        the build does not define faults the whole call.
+        """
         return [
-            "d.hash=", "d.name=", "d.directory=", "d.size_bytes=", "d.timestamp.started=",
-            "d.complete=", "d.state=", "d.ratio=", "d.up.total=", "d.down.total=",
-            "d.up.rate=", "d.down.rate=", "d.peers_complete=", "d.peers_accounted=",
-            "d.is_active=", "d.is_open=", "d.message=", "d.custom1=", "d.custom=",
-            "d.timestamp.last_active=",
+            "d.hash=", "d.name=", "d.directory=", "d.size_bytes=",
+            "d.completed_bytes=", "d.load_date=", "d.state=", "d.complete=",
+            "d.ratio=", "d.up.total=", "d.up.rate=", "d.down.rate=",
+            "d.peers_complete=", "d.peers_connected=", "d.message=",
+            "d.custom1=",
         ]
+
+    def _fetch_last_active(self, server: Any, count: int) -> List[Any]:
+        """Fetch last-activity timestamps, if this rTorrent build has them.
+
+        ``d.timestamp.last_active`` is not a stock command - it needs a patch
+        or a custom field - and a missing command faults the multicall, so it
+        is probed on its own.
+
+        Args:
+            server: Connected XML-RPC server.
+            count: Number of torrents in the main result.
+
+        Returns:
+            One timestamp per torrent, or zeros when unavailable.
+        """
+        if count == 0:
+            return []
+        try:
+            rows = server.d.multicall2("", "", "d.timestamp.last_active=")
+        except Exception:
+            return [0] * count
+        values = [row[0] if row else 0 for row in rows]
+        return (values + [0] * count)[:count]
 
     def get_torrents(self) -> List[Dict[str, Any]]:
         """Fetch all torrents from rTorrent.
@@ -88,36 +115,49 @@ class RTorrentClient(DownloadClient):
         except Exception as e:
             logger.error("rTorrent multicall failed: %s", e)
             return []
+        last_active = self._fetch_last_active(server, len(result))
         torrents = []
-        for t in result:
+        for i, t in enumerate(result):
+            # Field order mirrors _get_torrent_fields(): hash, name, directory,
+            # size_bytes, completed_bytes, load_date, state, complete, ratio,
+            # up.total, up.rate, down.rate, peers_complete, peers_connected,
+            # message, custom1.
+            size_bytes = t[3] or 0
             torrents.append({
                 "hash": t[0],
                 "name": t[1],
                 "save_path": t[2],
                 "total_size": t[3],
-                "added_on": t[4],
-                "progress": t[5] / 1000.0 if t[5] else 0,
-                "state": self._map_state(t[6], t[16]),
-                "ratio": float(t[7]) / 1000.0 if t[7] else 0,
+                # load_date is when rTorrent loaded the item; there is no
+                # reliable add timestamp in stock rTorrent.
+                "added_on": t[5],
+                "progress": (t[4] / size_bytes) if size_bytes else 0,
+                "state": self._map_state(t[6], t[7], t[10], t[11], t[14]),
+                "ratio": float(t[8]) / 1000.0 if t[8] else 0,
+                # rTorrent has no cumulative seeding-time command.
                 "seeding_time": 0,
-                "total_uploaded": t[8],
-                "last_activity": t[19] if len(t) > 19 else 0,
+                "total_uploaded": t[9],
+                "last_activity": last_active[i] if i < len(last_active) else 0,
                 "upspeed": t[10],
                 "dlspeed": t[11],
+                # No connected-seeds command exists; peers_complete is the
+                # closest value (peers reported complete).
                 "num_seeds": t[12],
                 "num_peers": t[13],
                 "tags": [],
-                "category": "",
+                "category": t[15] or "",
             })
         return torrents
 
     @staticmethod
-    def _map_state(state: int, message: str = "") -> str:
-        """Map rTorrent state integer + tracker message to a canonical state.
+    def _map_state(state: int, complete: int, up_rate: int, down_rate: int, message: str = "") -> str:
+        """Map rTorrent state values to a canonical Endarr state.
 
         Args:
-            state: rTorrent state code (0 stopped, 1 verifying, 3 downloading,
-                4 seeding) combined with activity bits.
+            state: ``d.state`` - only 0 (stopped) or 1 (started).
+            complete: ``d.complete`` - 0 or 1, whether the item is finished.
+            up_rate: ``d.up.rate`` in bytes per second.
+            down_rate: ``d.down.rate`` in bytes per second.
             message: Tracker message; " Tracker: ..." indicates an error.
 
         Returns:
@@ -125,16 +165,13 @@ class RTorrentClient(DownloadClient):
         """
         if message and "tracker" in str(message).lower():
             return "error"
-        states = {
-            0: "stopped",
-            1: "checking",
-            2: "checking",
-            3: "stalled_download",   # downloading but not exchanging data
-            4: "downloading",
-            5: "seeding",
-            6: "seeding",
-        }
-        return states.get(state, "unknown")
+        if not state:
+            return "stopped"
+        if complete:
+            return "seeding"
+        if up_rate or down_rate:
+            return "downloading"
+        return "stalled_download"
 
     def get_torrent_files(self, torrent_hash: str) -> List[Dict[str, Any]]:
         """Get file list for a torrent.
@@ -147,7 +184,7 @@ class RTorrentClient(DownloadClient):
         """
         server = self._connect()
         try:
-            files = server.f.multicall(torrent_hash, 0, "f.path=", "f.size_bytes=", "f.completed_chunks=", "f.size_chunks=")
+            files = server.f.multicall(torrent_hash, "", "f.path=", "f.size_bytes=", "f.completed_chunks=", "f.size_chunks=")
         except Exception as e:
             logger.error("rTorrent file list failed: %s", e)
             return []
@@ -169,11 +206,15 @@ class RTorrentClient(DownloadClient):
             delete_files: If True, also delete data.
         """
         server = self._connect()
+        # d.erase removes the item from the client and never touches the data
+        # on disk, so delete_files cannot be honoured over XML-RPC.
         if delete_files:
-            server.d.erase(torrent_hash)
-        else:
-            server.d.stop(torrent_hash)
-            server.d.close(torrent_hash)
+            logger.warning(
+                "{bold}rTorrent{reset} delete_files is not supported over XML-RPC; "
+                "erasing {cyan}%s{reset} and leaving its data on disk",
+                torrent_hash,
+            )
+        server.d.erase(torrent_hash)
         logger.info("{bold}rTorrent{reset} Deleted torrent {cyan}%s{reset} (delete_files=%s)", torrent_hash, delete_files)
 
     def set_torrent_category(self, torrent_hash: str, category: str) -> None:
