@@ -78,6 +78,7 @@ def test_speed_threshold_cleanup(watchdog, db_session, mocker):
 def test_strike_system(watchdog, db_session, mocker):
     """Test that stalled torrents accumulate strikes and get deleted."""
     # Set stall thresholds via config defaults (already in watchdog.config)
+    watchdog.config["problematic_torrents"] = {"stalled_enabled": True, "stalled_min_age": 0, "stalled_min_progress": 0.05}
     watchdog.config["defaults"]["strike_threshold"] = 1
     watchdog.config["defaults"]["strike_action"] = "delete"
     watchdog.config["defaults"]["strike_blacklist"] = True
