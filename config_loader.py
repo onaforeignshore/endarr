@@ -112,14 +112,10 @@ def has_deprecated_fields(config: Dict[str, Any]) -> bool:
     considered deprecated.
     """
     defaults = config.get("defaults", {})
-    legacy_keys = [
-        "ratio_goal", "seed_time_seconds", "upload_amount_bytes",
-        "min_seeders", "idle_seconds", "no_availability_seconds"
-    ]
-    for key in legacy_keys:
-        if key in defaults:
-            return True
     delete_policy = defaults.get("delete_policy")
+    # Only legacy delete_policy values make the flat threshold fields active.
+    # Leftover flat keys with a non-legacy policy (immediate/none/calculated)
+    # are unused and do not require migration.
     if delete_policy in ("ratio", "time", "idle", "availability", "all"):
         return True
     return False

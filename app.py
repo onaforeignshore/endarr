@@ -829,17 +829,19 @@ def api_config_migrate_legacy():
         changed = False
         for key in legacy_keys:
             defaults.pop(key, None)
+        # Convert leftover thresholds only when the policy is not a deliberate
+        # non-legacy choice (immediate/none/calculated).
         if conditions or guards:
-            # Thresholds present but policy not legacy: still convert to calculated
-            defaults["delete_policy"] = "calculated"
-            if "deletion_rules" not in defaults or not isinstance(defaults.get("deletion_rules"), dict):
-                defaults["deletion_rules"] = {}
-            defaults["deletion_rules"].setdefault("operator", defaults.get("operator", "any"))
-            if conditions:
-                defaults["deletion_rules"]["conditions"] = conditions
-            if guards:
-                defaults["deletion_rules"]["guards"] = guards
-            changed = True
+            if defaults.get("delete_policy") not in ("immediate", "none", "calculated"):
+                defaults["delete_policy"] = "calculated"
+                if "deletion_rules" not in defaults or not isinstance(defaults.get("deletion_rules"), dict):
+                    defaults["deletion_rules"] = {}
+                defaults["deletion_rules"].setdefault("operator", defaults.get("operator", "any"))
+                if conditions:
+                    defaults["deletion_rules"]["conditions"] = conditions
+                if guards:
+                    defaults["deletion_rules"]["guards"] = guards
+                changed = True
 
     if changed:
         # Save the modified data structure (preserves comments)
