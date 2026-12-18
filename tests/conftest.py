@@ -81,15 +81,6 @@ def sample_config():
         },
         "dangerous_extensions": [".exe"],
         "grabs_retention_days": 30,
-        "stalled_download_cleanup": {
-            "enabled": False,
-            "min_age_seconds": 300,
-            "min_progress": 0.05,
-            "min_speed_kb": 10,
-            "min_speed_duration": 300,
-            "action": "delete",
-            "blacklist": False
-        },
         "watchdog": {
             "interval_seconds": 900
         }
@@ -179,15 +170,6 @@ def temp_config_file(tmp_path):
         "dangerous_extensions": [".exe"],
         "grabs_retention_days": 30,
         "watchdog": {"interval_seconds": 900},
-        "stalled_download_cleanup": {
-            "enabled": False,
-            "min_age_seconds": 300,
-            "min_progress": 0.05,
-            "min_speed_kb": 10,
-            "min_speed_duration": 300,
-            "action": "delete",
-            "blacklist": False
-        },
         "ui_preferences": {}
     }
     with open(config_path, 'w') as f:
