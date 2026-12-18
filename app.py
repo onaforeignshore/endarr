@@ -86,13 +86,19 @@ def apply_sort(query, model, sort_by: str | None, sort_order: str) -> Any:
     """
     if not sort_by:
         return query
+    sort_by = str(sort_by).strip()
     allowed = {col.name for col in model.__table__.columns}
-    if sort_by in allowed:
-        column = getattr(model, sort_by)
-        if sort_order == 'desc':
-            return query.order_by(column.desc())
-        return query.order_by(column.asc())
-    return query
+    if sort_by not in allowed:
+        logger.warning("{bold}ApplySort{reset} Unknown sort column {cyan}%s{reset} for %s; ignoring",
+                       sort_by, getattr(model, "__name__", model))
+        return query
+    column = getattr(model, sort_by)
+    order = (sort_order or "").strip().lower()
+    if order == "desc":
+        return query.order_by(column.desc())
+    if order not in ("", "asc"):
+        logger.warning("{bold}ApplySort{reset} Unknown sort order {cyan}%s{reset}; defaulting to asc", sort_order)
+    return query.order_by(column.asc())
 
 
 # -----------------------------------------------------------------------------
