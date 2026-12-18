@@ -97,3 +97,16 @@ def test_get_queue_uses_real_param_names(mocker, client_cls, param):
     assert params[param] == 'true'
     assert 'includeUnknown' not in params
     assert params['pageSize'] == 200
+
+
+def test_find_queue_record_includes_unknown_param(sonarr, mocker):
+    # _find_queue_record must pass the app-specific includeUnknown*Items param
+    # (matching get_queue), so unmatched (unknown) queue items are reachable.
+    sonarr.session.request.return_value = make_response(mocker, {
+        "records": [{"id": 7, "downloadId": "abc123"}],
+    })
+    ok = sonarr.reject_release("Some.Release", download_id="abc123")
+    assert ok is True
+    _, kwargs = sonarr.session.request.call_args
+    params = kwargs["params"]
+    assert params.get("includeUnknownSeriesItems") == "true"
