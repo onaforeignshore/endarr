@@ -66,6 +66,7 @@ class Watchdog:
         self.interval = check_interval
         self.name = name
         self.client_id = client_id
+        self._cycle_grabs = None
         self._stop_event = threading.Event()
         self.thread: Optional[threading.Thread] = None
         self.last_run: Optional[float] = None
@@ -87,6 +88,16 @@ class Watchdog:
             self.thread.join(timeout=10)
         self.logger.info("{bold}Watchdog{reset} Thread stopped")
 
+    def _get_cycle_grabs(self, db) -> List[Grab]:
+        """Return grabs cached for the current cycle, or fetch from db if not cached.
+
+        Caching avoids scanning the grabs table once per torrent (N+1).
+        """
+        cached = getattr(self, "_cycle_grabs", None)
+        if cached is not None:
+            return cached
+        return db.query(Grab).all()
+
     def _run(self) -> None:
         """Main loop: run cycle at set interval."""
         while not self._stop_event.is_set():
@@ -107,6 +118,9 @@ class Watchdog:
             return
         db = SessionLocal()
         try:
+            # Fetch grabs once per cycle so per-torrent handlers do not each
+            # scan the whole grabs table (avoids N+1 queries).
+            self._cycle_grabs = db.query(Grab).all()
             known_hashes = {d.hash for d in db.query(Download.hash).all()}
             # Process each torrent individually, catch errors so stale cleanup still runs
             for t in torrents:
@@ -160,6 +174,7 @@ class Watchdog:
                 db.rollback()
         finally:
             db.close()
+            self._cycle_grabs = None
         self.logger.debug("{bold}Watchdog{reset} Cycle finished")
         self.last_run = time.time()
 
@@ -306,9 +321,9 @@ class Watchdog:
         # fuzzy passes (torrents normally appear in the client soon after grab).
         # The ILIKE fallback below stays unbounded for slow torrents.
         match_window = time.time() - 7 * 86400
-        grabs = db.query(Grab).filter(
-            Grab.grabbed_at > match_window
-        ).order_by(Grab.grabbed_at.desc()).all()
+        grabs = [g for g in self._get_cycle_grabs(db)
+                if g.grabbed_at and g.grabbed_at > match_window]
+        grabs.sort(key=lambda g: g.grabbed_at or 0, reverse=True)
         grab = None
 
         # 1st pass – normalized title containment
@@ -327,11 +342,12 @@ class Watchdog:
                     grab = g
                     break
 
-        # 3rd pass – broad ILike search
+        # 3rd pass – broad case-insensitive substring search (over cached grabs)
         if not grab:
-            grab = db.query(Grab).filter(
-                Grab.release_title.ilike(f"%{name}%")
-            ).order_by(Grab.grabbed_at.desc()).first()
+            candidates = [g for g in self._get_cycle_grabs(db)
+                          if name.lower() in (g.release_title or "").lower()]
+            candidates.sort(key=lambda g: g.grabbed_at or 0, reverse=True)
+            grab = candidates[0] if candidates else None
 
         # --- Check for pending import (even if no grab) ---
         pending = db.query(PendingImport).filter(PendingImport.hash == torrent_hash).first()
@@ -471,9 +487,9 @@ class Watchdog:
 
             normalized_name = normalize_release_title(name)
             match_window = time.time() - 7 * 86400
-            grabs = db.query(Grab).filter(
-                Grab.grabbed_at > match_window
-            ).order_by(Grab.grabbed_at.desc()).all()
+            grabs = [g for g in self._get_cycle_grabs(db)
+                    if g.grabbed_at and g.grabbed_at > match_window]
+            grabs.sort(key=lambda g: g.grabbed_at or 0, reverse=True)
             matched_grab = None
             for g in grabs:
                 if normalize_release_title(g.release_title) in normalized_name:
