@@ -237,12 +237,16 @@ class Watchdog:
         torrent_info: Dict[str, Any],
         download: Download,
         db,
+        arr_id: Optional[str] = None,
     ) -> bool:
         """Delete a torrent that has been idle (no upload) too long.
 
         Returns True if the torrent was deleted.
         """
-        prob_cfg = self.config.get("problematic_torrents", {})
+        if arr_id is None and getattr(download, "grab_id", None):
+            _g = db.query(Grab).filter(Grab.id == download.grab_id).first()
+            arr_id = _g.arr_id if _g is not None else None
+        prob_cfg = self._problematic_config(arr_id)
         if not prob_cfg.get("idle_enabled", False):
             return False
         idle_threshold = prob_cfg.get("idle_seconds", 0) or 0
@@ -289,12 +293,16 @@ class Watchdog:
         torrent_info: Dict[str, Any],
         download: Download,
         db,
+        arr_id: Optional[str] = None,
     ) -> bool:
         """Delete a torrent that has had zero seeds/peers too long.
 
         Returns True if the torrent was deleted.
         """
-        prob_cfg = self.config.get("problematic_torrents", {})
+        if arr_id is None and getattr(download, "grab_id", None):
+            _g = db.query(Grab).filter(Grab.id == download.grab_id).first()
+            arr_id = _g.arr_id if _g is not None else None
+        prob_cfg = self._problematic_config(arr_id)
         if not prob_cfg.get("availability_enabled", False):
             return False
         avail_threshold = prob_cfg.get("availability_seconds", 0) or 0
@@ -342,9 +350,13 @@ class Watchdog:
         torrent_info: Dict[str, Any],
         download: Download,
         db,
+        arr_id: Optional[str] = None,
     ) -> bool:
         """Check if torrent should be deleted due to slow download speed."""
-        prob_cfg = self.config.get("problematic_torrents", {})
+        if arr_id is None and getattr(download, "grab_id", None):
+            _g = db.query(Grab).filter(Grab.id == download.grab_id).first()
+            arr_id = _g.arr_id if _g is not None else None
+        prob_cfg = self._problematic_config(arr_id)
         if not prob_cfg.get("slow_speed_enabled", False):
             return False
 
@@ -491,6 +503,24 @@ class Watchdog:
                 return ov
         return None
 
+    def _problematic_config(self, arr_id: Optional[str] = None) -> Dict[str, Any]:
+        """Return the effective problematic_torrents config for an arr.
+
+        Starts from the global problematic_torrents section and applies any
+        overrides found in the per-ARR deletion override (either as a nested
+        problematic_torrents dict or as flattened keys).
+        """
+        base = dict(self.config.get("problematic_torrents", {}) or {})
+        override = self._arr_override_for(arr_id)
+        if not override:
+            return base
+        nested = override.get("problematic_torrents")
+        if isinstance(nested, dict):
+            base.update(nested)
+        for key, value in override.items():
+            if key in base:
+                base[key] = value
+        return base
     def _ignored_error_filters(self, arr_id: Optional[str] = None) -> List[str]:
         """Return ignored-error-message filters (lowercased) for an arr.
 
@@ -685,6 +715,12 @@ class Watchdog:
         if not download:
             return
 
+        arr_id = None
+        if download.grab_id:
+            _g = db.query(Grab).filter(Grab.id == download.grab_id).first()
+            if _g is not None:
+                arr_id = _g.arr_id
+
         # A torrent previously flagged as malicious must never stay active: if
         # it reappears in the client (or was resurrected by an earlier cycle)
         # re-delete it instead of treating it as healthy.
@@ -843,7 +879,7 @@ class Watchdog:
                 return
 
         # Error State Check
-        problematic_cfg = self.config.get("problematic_torrents", {})
+        problematic_cfg = self._problematic_config(arr_id)
         state = torrent_info.get("state", "")
         if state == "error" and problematic_cfg.get("error_state_enabled", False):
             tags = normalize_tags(torrent_info.get("tags"))
@@ -900,23 +936,16 @@ class Watchdog:
                 return
 
         # Problematic idle timeout (no upload activity)
-        if self._check_problematic_idle(torrent_info, download, db):
+        if self._check_problematic_idle(torrent_info, download, db, arr_id=arr_id):
             return
 
         # Problematic no-availability timeout (zero seeds/peers)
-        if self._check_problematic_availability(torrent_info, download, db):
+        if self._check_problematic_availability(torrent_info, download, db, arr_id=arr_id):
             return
 
         # Speed threshold cleanup
-        if self._check_speed_threshold(torrent_info, download, db):
+        if self._check_speed_threshold(torrent_info, download, db, arr_id=arr_id):
             return
-
-        # Determine arr_id from grab
-        arr_id = None
-        if download.grab_id:
-            grab = db.query(Grab).filter(Grab.id == download.grab_id).first()
-            if grab:
-                arr_id = grab.arr_id
 
         # Extract tags and tracker domain
         tags = normalize_tags(torrent_info.get("tags"))
@@ -950,7 +979,7 @@ class Watchdog:
         progress = torrent_info.get("progress", 0.0)
         added_on = torrent_info.get("added_on", 0)
         age = time.time() - added_on
-        prob_cfg = self.config.get("problematic_torrents", {})
+        prob_cfg = self._problematic_config(arr_id)
         stalled_enabled = prob_cfg.get("stalled_enabled", False)
         stall_min_age = prob_cfg.get("stalled_min_age", 300)
         stall_progress_threshold = prob_cfg.get("stalled_min_progress", 0.05)

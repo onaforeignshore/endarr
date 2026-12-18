@@ -300,6 +300,45 @@ export function initTorrentsForm(loadConfig, saveConfig) {
                 <label for="modalOverrideIgnoredErrors">Ignored error messages (one per line)</label>
                 <textarea id="modalOverrideIgnoredErrors" rows="3" style="width:100%;">${escapeHtml((override?.ignored_error_messages || []).join('\n'))}</textarea>
             </div>
+            <details style="margin-top: 12px;">
+                <summary>Problematic torrents overrides</summary>
+                <div class="checkbox-row checkbox-row-spaced">
+                    <input type="checkbox" id="modalOverrideIdleEnabled" ${override?.idle_enabled ? 'checked' : ''}>
+                    <label for="modalOverrideIdleEnabled">Idle enabled</label>
+                </div>
+                <div class="form-row"><label for="modalOverrideIdleSeconds">Idle seconds</label><input type="number" id="modalOverrideIdleSeconds" value="${override?.idle_seconds ?? ''}"></div>
+                <div class="checkbox-row checkbox-row-spaced">
+                    <input type="checkbox" id="modalOverrideAvailEnabled" ${override?.availability_enabled ? 'checked' : ''}>
+                    <label for="modalOverrideAvailEnabled">Availability enabled</label>
+                </div>
+                <div class="form-row"><label for="modalOverrideAvailSeconds">Availability seconds</label><input type="number" id="modalOverrideAvailSeconds" value="${override?.availability_seconds ?? ''}"></div>
+                <div class="checkbox-row checkbox-row-spaced">
+                    <input type="checkbox" id="modalOverrideStalledEnabled" ${override?.stalled_enabled ? 'checked' : ''}>
+                    <label for="modalOverrideStalledEnabled">Stalled enabled</label>
+                </div>
+                <div class="form-row"><label for="modalOverrideStalledMinAge">Stalled min age</label><input type="number" id="modalOverrideStalledMinAge" value="${override?.stalled_min_age ?? ''}"></div>
+                <div class="form-row"><label for="modalOverrideStalledMinProgress">Stalled min progress</label><input type="number" step="0.01" id="modalOverrideStalledMinProgress" value="${override?.stalled_min_progress ?? ''}"></div>
+                <div class="form-row"><label for="modalOverrideStalledStrikeThreshold">Stalled strike threshold</label><input type="number" id="modalOverrideStalledStrikeThreshold" value="${override?.stalled_strike_threshold ?? ''}"></div>
+                <div class="checkbox-row checkbox-row-spaced">
+                    <input type="checkbox" id="modalOverrideSlowEnabled" ${override?.slow_speed_enabled ? 'checked' : ''}>
+                    <label for="modalOverrideSlowEnabled">Slow speed enabled</label>
+                </div>
+                <div class="form-row"><label for="modalOverrideSlowKb">Slow speed KB</label><input type="number" id="modalOverrideSlowKb" value="${override?.slow_speed_kb ?? ''}"></div>
+                <div class="form-row"><label for="modalOverrideSlowDuration">Slow speed duration</label><input type="number" id="modalOverrideSlowDuration" value="${override?.slow_speed_duration ?? ''}"></div>
+                <div class="checkbox-row checkbox-row-spaced">
+                    <input type="checkbox" id="modalOverrideErrorState" ${override?.error_state_enabled ? 'checked' : ''}>
+                    <label for="modalOverrideErrorState">Error state enabled</label>
+                </div>
+                <div class="form-row"><label for="modalOverrideMaxDownloadTime">Max download time hours</label><input type="number" id="modalOverrideMaxDownloadTime" value="${override?.max_download_time_hours ?? ''}"></div>
+                <div class="checkbox-row checkbox-row-spaced">
+                    <input type="checkbox" id="modalOverrideSearchOnDelete" ${override?.search_on_delete ? 'checked' : ''}>
+                    <label for="modalOverrideSearchOnDelete">Search on delete</label>
+                </div>
+                <div class="checkbox-row checkbox-row-spaced">
+                    <input type="checkbox" id="modalOverridePolicyBlacklist" ${override?.policy_blacklist ? 'checked' : ''}>
+                    <label for="modalOverridePolicyBlacklist">Policy blacklist</label>
+                </div>
+            </details>
             ${advancedFieldsHtml}
         `
 
@@ -404,6 +443,31 @@ export function initTorrentsForm(loadConfig, saveConfig) {
                         if (ignoredErrorsEl)
                             newOverride.ignored_error_messages = ignoredErrorsEl.value
                                 .split('\n').map((s) => s.trim()).filter(Boolean)
+
+                        const setBool = (id, key) => {
+                            const el = document.getElementById(id)
+                            if (el) newOverride[key] = el.checked
+                        }
+                        const setNum = (id, key) => {
+                            const el = document.getElementById(id)
+                            if (el && el.value !== '') newOverride[key] = parseInt(el.value, 10)
+                        }
+                        setBool('modalOverrideIdleEnabled', 'idle_enabled')
+                        setNum('modalOverrideIdleSeconds', 'idle_seconds')
+                        setBool('modalOverrideAvailEnabled', 'availability_enabled')
+                        setNum('modalOverrideAvailSeconds', 'availability_seconds')
+                        setBool('modalOverrideStalledEnabled', 'stalled_enabled')
+                        setNum('modalOverrideStalledMinAge', 'stalled_min_age')
+                        const sp = document.getElementById('modalOverrideStalledMinProgress')
+                        if (sp && sp.value !== '') newOverride.stalled_min_progress = parseFloat(sp.value)
+                        setNum('modalOverrideStalledStrikeThreshold', 'stalled_strike_threshold')
+                        setBool('modalOverrideSlowEnabled', 'slow_speed_enabled')
+                        setNum('modalOverrideSlowKb', 'slow_speed_kb')
+                        setNum('modalOverrideSlowDuration', 'slow_speed_duration')
+                        setBool('modalOverrideErrorState', 'error_state_enabled')
+                        setNum('modalOverrideMaxDownloadTime', 'max_download_time_hours')
+                        setBool('modalOverrideSearchOnDelete', 'search_on_delete')
+                        setBool('modalOverridePolicyBlacklist', 'policy_blacklist')
                         if (isEdit) arrOverrides[editingIndex] = newOverride
                         else arrOverrides.push(newOverride)
                         const config = await loadConfig()

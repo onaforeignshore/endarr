@@ -413,17 +413,18 @@ def _validate_protection(original: dict, merged: dict, issues: List[ValidationIs
             _add_issue(issues, f"protection.{key}", "Must be a list")
 
 
-def _validate_problematic(original: dict, merged: dict, issues: List[ValidationIssue]) -> None:
+def _validate_problematic(original: dict, merged: dict, issues: List[ValidationIssue], prefix: str = "") -> None:
     """Validate problematic_torrents section."""
     if "problematic_torrents" not in original:
         return
     prob = original["problematic_torrents"]
+    base = f"{prefix}problematic_torrents"
     if not isinstance(prob, dict):
-        _add_issue(issues, "problematic_torrents", "Must be a dictionary")
+        _add_issue(issues, base, "Must be a dictionary")
         return
 
     for key, value in prob.items():
-        field = f"problematic_torrents.{key}"
+        field = f"{base}.{key}"
         if key.endswith("_enabled") or key in ("search_on_delete", "policy_blacklist"):
             if not isinstance(value, bool):
                 _add_issue(issues, field, f"Must be a boolean (found {value})")
@@ -556,6 +557,29 @@ def _validate_arrs_overrides(original: dict, merged: dict, issues: List[Validati
                     _validate_deletion_rules(override["deletion_rules"], f"{field_prefix}.deletion_rules", issues)
             if section == "deletion" and "import_mode" in override:
                 _validate_enum(override["import_mode"], IMPORT_MODES, f"{field_prefix}.import_mode", issues)
+
+            if section == "deletion":
+                # Flattened problematic-torrent keys are allowed in overrides.
+                for pkey in ("idle_enabled", "availability_enabled", "stalled_enabled",
+                             "slow_speed_enabled", "error_state_enabled", "search_on_delete",
+                             "policy_blacklist"):
+                    if pkey in override and not isinstance(override[pkey], bool):
+                        _add_issue(issues, f"{field_prefix}.{pkey}",
+                                   f"Must be a boolean (found {override[pkey]})")
+                for pkey in ("idle_seconds", "availability_seconds", "stalled_min_age",
+                             "slow_speed_kb", "slow_speed_duration", "max_download_time_hours",
+                             "stalled_strike_threshold"):
+                    if pkey in override and not _validate_positive_int(override[pkey]):
+                        _add_issue(issues, f"{field_prefix}.{pkey}",
+                                   f"Must be a non-negative integer (found {override[pkey]})")
+                if "stalled_min_progress" in override and not _validate_positive_float(override["stalled_min_progress"]):
+                    _add_issue(issues, f"{field_prefix}.stalled_min_progress",
+                               f"Must be between 0 and 1 (found {override['stalled_min_progress']})")
+                if "problematic_torrents" in override:
+                    _validate_problematic(
+                        {"problematic_torrents": override["problematic_torrents"]},
+                        merged, issues, prefix=f"{field_prefix}.",
+                    )
 
             if section == "upgrade":
                 if "upgrade_action" in override:
