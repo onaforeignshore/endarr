@@ -235,3 +235,25 @@ def should_delete_torrent(
 
     # Guards: deletion is only allowed when every guard condition is met
     return _guards_met(policy, torrent_info, availability_zero_since, time.time())
+
+
+def should_delete_after_import(
+    policy: Dict[str, Any],
+    import_completed: bool,
+) -> bool:
+    """Whether a torrent should be deleted right after import (delete-after-import).
+
+    This is a separate path from problem-driven deletions: it fires when the
+    configured delete_policy is ``immediate`` and the import has completed.
+    It does not trigger replacement searches or blocklisting.
+
+    Args:
+        policy: Policy configuration.
+        import_completed: Whether import has been completed.
+
+    Returns:
+        True if the torrent should be deleted after import.
+    """
+    if policy.get("delete_policy") != "immediate":
+        return False
+    return bool(import_completed)
