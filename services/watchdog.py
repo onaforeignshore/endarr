@@ -6,6 +6,7 @@ import time
 from typing import Any, Dict, List, Optional
 
 from config_loader import get_policy_for_torrent, is_protected
+from utils.retry import retry_call
 from models.blacklist import Blacklist
 from models.database import SessionLocal
 from models.downloads import Download
@@ -110,9 +111,15 @@ class Watchdog:
     def _cycle(self) -> None:
         """Perform one full cycle: fetch torrents, process new/existing, prune grabs."""
         self.logger.debug("{bold}Watchdog{reset} Cycle starting")
-        # Connectivity guard: skip the cycle if the download client is unreachable
+        # Connectivity guard: skip the cycle if the download client is unreachable.
+        # Transient blips are retried before giving up.
         try:
-            torrents = self.download_client.get_torrents()
+            torrents = retry_call(
+                self.download_client.get_torrents,
+                retries=2, base_delay=1.0, factor=2.0,
+                exceptions=(Exception,), retryable=lambda e: True,
+                sleep=time.sleep,
+            )
         except Exception as e:
             self.logger.warning("{bold}Watchdog{reset} Skipping cycle: download client unreachable: %s", e)
             return

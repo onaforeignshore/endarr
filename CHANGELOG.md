@@ -2,6 +2,7 @@
 
 ### Added
 
+- **Retry logic with exponential backoff** – transient *Arr and download-client failures are now retried before giving up (ArrClient requests and the watchdog's torrent fetch). Reduces skipped cycles and missed actions from brief network blips.
 - **Per-tracker seeding rules** – `tracker_overrides.deletion` applies a different deletion policy per tracker domain (wildcard supported), resolved after per-ARR and before per-category overrides. Useful for hit-and-run floors: put `ratio`/`time` conditions in a policy's `guards` list to block deletion until the torrent has seeded enough (e.g. ratio >= 1.0 or 1 day). Wired into the watchdog policy resolution using the torrent's tracker domain.
 
 ### Fixed

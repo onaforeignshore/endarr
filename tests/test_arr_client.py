@@ -110,3 +110,40 @@ def test_find_queue_record_includes_unknown_param(sonarr, mocker):
     _, kwargs = sonarr.session.request.call_args
     params = kwargs["params"]
     assert params.get("includeUnknownSeriesItems") == "true"
+
+
+def test_request_retries_transient_then_succeeds(sonarr, mocker):
+    # First call raises a connection error, second returns data.
+    bad = mocker.Mock()
+    bad.raise_for_status.side_effect = __import__("requests").exceptions.ConnectionError("blip")
+    good = make_response(mocker, {"version": "4.0.0"})
+    sonarr.session.request.side_effect = [bad, good]
+
+    result = sonarr.get("/system/status")
+
+    assert result == {"version": "4.0.0"}
+    assert sonarr.session.request.call_count == 2
+
+
+def test_request_returns_none_after_all_retries_fail(sonarr, mocker):
+    import requests
+
+    sonarr.session.request.side_effect = requests.exceptions.ConnectionError("down")
+    result = sonarr.get("/system/status")
+    assert result is None
+    # 1 initial + 3 retries
+    assert sonarr.session.request.call_count == 4
+
+
+def test_request_does_not_retry_404(sonarr, mocker):
+    import requests
+
+    resp = mocker.Mock()
+    resp.status_code = 404
+    http_err = requests.exceptions.HTTPError(response=resp)
+    resp.raise_for_status.side_effect = http_err
+    sonarr.session.request.return_value = resp
+
+    result = sonarr.get("/system/status")
+    assert result is None
+    assert sonarr.session.request.call_count == 1

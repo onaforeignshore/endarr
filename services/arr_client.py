@@ -7,6 +7,8 @@ import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
+from utils.retry import retry_call
+
 logger = logging.getLogger(__name__)
 
 
@@ -64,15 +66,24 @@ class ArrClient:
             RequestException: For network errors (logged, returns None).
         """
         url = f"{self.base_url}{self._prefix(endpoint)}"
-        try:
+
+        def _do():
             resp = self.session.request(method, url, timeout=self.timeout, **kwargs)
             resp.raise_for_status()
-            if resp.status_code == 204:  # No content
-                return None
-            return resp.json()
+            return resp
+
+        try:
+            resp = retry_call(
+                _do, retries=3, base_delay=0.5, factor=2.0,
+                exceptions=(requests.exceptions.RequestException,),
+                logger=logger,
+            )
         except requests.exceptions.RequestException as e:
             logger.error("{bold}ArrClient{reset} {red}[ERROR]{reset} %s %s: %s", method, url, e)
             return None
+        if resp.status_code == 204:  # No content
+            return None
+        return resp.json()
 
     def get(self, endpoint: str, params: Optional[Dict] = None) -> Optional[Dict[str, Any]]:
         """Perform a GET request.
@@ -121,10 +132,18 @@ class ArrClient:
             True if successful (2xx), False otherwise.
         """
         url = f"{self.base_url}{self._prefix(endpoint)}"
-        try:
+
+        def _do():
             resp = self.session.delete(url, timeout=self.timeout, params=params)
             resp.raise_for_status()
             return True
+
+        try:
+            return retry_call(
+                _do, retries=3, base_delay=0.5, factor=2.0,
+                exceptions=(requests.exceptions.RequestException,),
+                logger=logger,
+            )
         except requests.exceptions.RequestException as e:
             logger.error("{bold}ArrClient{reset} {red}[ERROR]{reset} DELETE %s: %s", url, e)
             return False
