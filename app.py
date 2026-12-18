@@ -15,7 +15,7 @@ import tempfile
 import threading
 import time
 from functools import wraps
-from typing import Any
+from typing import Any, Dict, Optional
 from urllib.parse import urlparse
 
 from config_loader import get_config_issues, load_config
@@ -72,7 +72,8 @@ logger = logging.getLogger(__name__)
 # -----------------------------------------------------------------------------
 # Helper: apply sort to SQLAlchemy query
 # -----------------------------------------------------------------------------
-def apply_sort(query, model, sort_by: str | None, sort_order: str) -> Any:
+def apply_sort(query, model, sort_by: str | None, sort_order: str,
+               extra_columns: Optional[Dict[str, Any]] = None) -> Any:
     """Apply a sort to a SQLAlchemy query if column is allowed.
 
     Args:
@@ -87,12 +88,16 @@ def apply_sort(query, model, sort_by: str | None, sort_order: str) -> Any:
     if not sort_by:
         return query
     sort_by = str(sort_by).strip()
-    allowed = {col.name for col in model.__table__.columns}
+    extra_columns = extra_columns or {}
+    allowed = {col.name for col in model.__table__.columns} | set(extra_columns.keys())
     if sort_by not in allowed:
         logger.warning("{bold}ApplySort{reset} Unknown sort column {cyan}%s{reset} for %s; ignoring",
                        sort_by, getattr(model, "__name__", model))
         return query
-    column = getattr(model, sort_by)
+    if sort_by in extra_columns:
+        column = extra_columns[sort_by]
+    else:
+        column = getattr(model, sort_by)
     order = (sort_order or "").strip().lower()
     if order == "desc":
         return query.order_by(column.desc())
@@ -1081,16 +1086,10 @@ def api_torrents():
             query = query.outerjoin(Grab, Download.grab_id == Grab.id)
         if arr_name_filter:
             query = query.filter(Grab.arr_name == arr_name_filter)
-        if sort_by == "arr_name":
-            order = (sort_order or "").strip().lower()
-            if order == "desc":
-                query = query.order_by(Grab.arr_name.desc())
-            else:
-                query = query.order_by(Grab.arr_name.asc())
+        if sort_by == "state":
             sort_by = ""
-        elif sort_by == "state":
-            sort_by = ""
-        query = apply_sort(query, Download, sort_by, sort_order)
+        query = apply_sort(query, Download, sort_by, sort_order,
+                          extra_columns={"arr_name": Grab.arr_name})
 
         limit = request.args.get("limit", default=100, type=int)
         offset = request.args.get("offset", default=0, type=int)
