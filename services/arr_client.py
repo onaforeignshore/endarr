@@ -328,6 +328,29 @@ class SonarrClient(ArrClient):
 
     queue_include_unknown_param = "includeUnknownSeriesItems"
 
+    def get_episode_ids_for_file(self, episode_file_id: Any) -> List[int]:
+        """Return the episode ids attached to an episode file.
+
+        Sonarr's Download webhook normally carries the ``episodes`` array,
+        but when it is missing we can recover the ids from the episode file
+        record (``GET /episodefile/{id}``).
+        """
+        try:
+            efid = int(episode_file_id)
+        except (TypeError, ValueError):
+            return []
+        result = self.get(f"/episodefile/{efid}")
+        if not isinstance(result, dict):
+            return []
+        ids = []
+        for ep in (result.get("episodes") or []):
+            if isinstance(ep, dict) and ep.get("id") is not None:
+                try:
+                    ids.append(int(ep["id"]))
+                except (TypeError, ValueError):
+                    continue
+        return ids
+
     def __init__(self, base_url: str, api_key: str, timeout: int = 30, api_version: Optional[str] = None) -> None:
         """Initialise Sonarr client.
 

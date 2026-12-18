@@ -4,7 +4,7 @@ import json
 import logging
 import secrets
 import time
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from config_loader import get_policy_for_torrent
 from flask import current_app, jsonify, request
@@ -217,7 +217,8 @@ def handle_grab(data: Dict[str, Any]):
 
 
 def _maybe_unmonitor(arr_client, arr_name: str, data: Dict[str, Any], config: Dict[str, Any],
-                    arr_id: Optional[str], category: Optional[str]) -> None:
+                    arr_id: Optional[str], category: Optional[str],
+                    episode_ids: Optional[List[int]] = None) -> None:
     """Unmonitor the imported media in *Arr when configured to do so."""
     if not arr_client:
         return
@@ -233,7 +234,18 @@ def _maybe_unmonitor(arr_client, arr_name: str, data: Dict[str, Any], config: Di
             if movie_id is not None:
                 arr_client.unmonitor_media("movie", movie_id)
         elif arr_name == "sonarr":
-            episode_ids = [e.get("id") for e in (data.get("episodes") or []) if e.get("id") is not None]
+            if not episode_ids:
+                episode_ids = [e.get("id") for e in (data.get("episodes") or []) if e.get("id") is not None]
+            if not episode_ids:
+                # Fallback: recover ids from the episode file record.
+                ef = data.get("episodeFile") or {}
+                efid = ef.get("id")
+                if efid is None:
+                    files = data.get("episodeFiles") or []
+                    if files:
+                        efid = files[0].get("id")
+                if efid is not None and hasattr(arr_client, "get_episode_ids_for_file"):
+                    episode_ids = arr_client.get_episode_ids_for_file(efid)
             if episode_ids:
                 arr_client.unmonitor_media("episode", episode_ids)
         elif arr_name == "lidarr":
@@ -331,10 +343,19 @@ def handle_download(data: Dict[str, Any]):
         download.import_completed_at = time.time()
 
         arr_id_for_policy = resolved_arr_id
+        grab_episode_ids = None
         if download.grab_id:
             grab = db.query(Grab).filter(Grab.id == download.grab_id).first()
             if grab and grab.arr_id:
                 arr_id_for_policy = grab.arr_id
+            if grab and grab.raw_payload and not (data.get("episodes")):
+                try:
+                    raw = json.loads(grab.raw_payload)
+                    ids = [e.get("id") for e in (raw.get("episodes") or []) if e.get("id") is not None]
+                    if ids:
+                        grab_episode_ids = ids
+                except Exception:
+                    pass
         arr_client_instance = current_app.config.get("ARR_CLIENTS", {}).get(arr_id_for_policy) or arr_client_instance
 
         if is_upgrade and media_id:
@@ -373,7 +394,8 @@ def handle_download(data: Dict[str, Any]):
                 old_download.replaced_by_hash = download.hash
                 download.upgraded_at = time.time()
         db.commit()
-        _maybe_unmonitor(arr_client_instance, arr_name, data, config, arr_id_for_policy, download.category)
+        _maybe_unmonitor(arr_client_instance, arr_name, data, config, arr_id_for_policy, download.category,
+                        episode_ids=grab_episode_ids)
         logger.info("{bold}DownloadEvent{reset} {green}[SUCCESS]{reset} Processed for {cyan}%s{reset} (upgrade=%s)", download_id, is_upgrade)
     except Exception as e:
         logger.exception("{bold}DownloadEvent{reset} {red}[ERROR]{reset} %s", e)
