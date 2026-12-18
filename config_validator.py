@@ -574,6 +574,14 @@ def _validate_tracker_overrides(original: dict, merged: dict, issues: List[Valid
                     _validate_deletion_rules(override["deletion_rules"], f"{field_prefix}.deletion_rules", issues)
 
 
+def _validate_dry_run(original: dict, issues: List[ValidationIssue]) -> None:
+    """Validate top-level dry_run flags."""
+    if "dry_run" in original and not isinstance(original["dry_run"], bool):
+        _add_issue(issues, "dry_run", f"Must be a boolean (found {original['dry_run']})")
+    if "dry_run_track_state" in original and not isinstance(original["dry_run_track_state"], bool):
+        _add_issue(issues, "dry_run_track_state", f"Must be a boolean (found {original['dry_run_track_state']})")
+
+
 def validate_config(original: Dict[str, Any], merged: Dict[str, Any]) -> List[ValidationIssue]:
     """Validate user-provided configuration values.
 
@@ -604,6 +612,7 @@ def validate_config(original: Dict[str, Any], merged: Dict[str, Any]) -> List[Va
     _validate_pending_cleanup(original, merged, issues)
     _validate_arrs_overrides(original, merged, issues)
     _validate_tracker_overrides(original, merged, issues)
+    _validate_dry_run(original, issues)
 
     return issues
 

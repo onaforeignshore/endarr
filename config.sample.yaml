@@ -154,6 +154,17 @@ dangerous_extensions:
   - ".vbs"
   - ".ps1"
 
+# ── Dry Run / Test Mode ─────────────────────
+# When true, the watchdog logs what it would delete but takes no action:
+# no deletions, no blocklisting, no searches, no category moves.
+# dry_run: false
+#
+# When true (only meaningful with dry_run: true), the watchdog still tracks
+# state (stall strikes, speed-below-threshold timestamps) so that speed-threshold
+# and stalled-strike deletions can be reported. State is mutated but nothing is
+# deleted.
+# dry_run_track_state: false
+
 # ── Watchdog ─────────────────────────────────
 watchdog:
   interval_seconds: 900                       # e.g., 900 or "15m"

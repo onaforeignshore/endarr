@@ -447,6 +447,100 @@ def test_problematic_availability_cleanup(watchdog, db_session, mocker):
     assert dl.delete_reason == "problematic_availability"
 
 
+def test_dry_run_prevents_deletion(watchdog, db_session, mocker):
+    """In dry-run mode no deletion, blocklist or search happens."""
+    watchdog.config["dry_run"] = True
+    watchdog.config["problematic_torrents"] = {
+        "idle_enabled": True,
+        "idle_seconds": 2,
+        "policy_blacklist": True,
+    }
+    mock_download = watchdog.download_client
+    mock_blacklist = mocker.patch.object(watchdog, "_blacklist_torrent")
+    dl = Download(hash="dry1", grab_id=None, ignored=False, category="", availability_zero_since=None)
+    db_session.add(dl)
+    db_session.commit()
+    torrent_info = {
+        "hash": "dry1",
+        "name": "Dry Torrent",
+        "upspeed": 0,
+        "last_activity": time.time() - 10,
+        "tags": [],
+    }
+    deleted = watchdog._check_problematic_idle(torrent_info, dl, db_session)
+    assert deleted is True
+    mock_download.delete_torrent.assert_not_called()
+    mock_blacklist.assert_not_called()
+    assert dl.deleted_at is None
+    assert dl.delete_reason is None
+
+
+def test_dry_run_no_state_mutation(watchdog, db_session, mocker):
+    """Dry-run must not set speed_below_threshold_since or stall strikes."""
+    watchdog.config["dry_run"] = True
+    watchdog.config["problematic_torrents"] = {
+        "slow_speed_enabled": True,
+        "slow_speed_kb": 5,
+        "slow_speed_duration": 2,
+        "policy_blacklist": False,
+    }
+    mock_download = watchdog.download_client
+    dl = Download(hash="drystate1", grab_id=None, ignored=False, speed_below_threshold_since=None,
+                  stall_strikes=0, added_to_client_at=time.time() - 400)
+    db_session.add(dl)
+    db_session.commit()
+    torrent_info = {
+        "hash": "drystate1",
+        "name": "Slow Torrent",
+        "progress": 0.5,
+        "dlspeed": 1024,
+        "state": "stalledDL",
+        "added_on": time.time() - 400,
+    }
+    watchdog._check_speed_threshold(torrent_info, dl, db_session)
+    assert dl.speed_below_threshold_since is None
+    db_session.refresh(dl)
+    assert dl.stall_strikes == 0
+    mock_download.delete_torrent.assert_not_called()
+
+
+def test_dry_run_track_state_reports_deletions(watchdog, db_session, mocker):
+    """With track_state, dry-run tracks state but still does not delete."""
+    watchdog.config["dry_run"] = True
+    watchdog.config["dry_run_track_state"] = True
+    watchdog.config["problematic_torrents"] = {
+        "slow_speed_enabled": True,
+        "slow_speed_kb": 5,
+        "slow_speed_duration": 2,
+        "policy_blacklist": False,
+    }
+    mock_download = watchdog.download_client
+    dl = Download(hash="track1", grab_id=None, ignored=False, speed_below_threshold_since=None,
+                  stall_strikes=0, added_to_client_at=time.time() - 400)
+    db_session.add(dl)
+    db_session.commit()
+    torrent_info = {
+        "hash": "track1",
+        "name": "Slow Torrent",
+        "progress": 0.5,
+        "dlspeed": 1024,
+        "state": "stalledDL",
+        "added_on": time.time() - 400,
+    }
+    watchdog._check_speed_threshold(torrent_info, dl, db_session)
+    db_session.refresh(dl)
+    assert dl.speed_below_threshold_since is not None
+    mock_download.delete_torrent.assert_not_called()
+
+
+def test_dry_run_config_validation():
+    from config_validator import validate_config
+    issues = validate_config({"dry_run": "yes"}, {"dry_run": "yes"})
+    assert any(i.field == "dry_run" for i in issues)
+    issues = validate_config({"dry_run": True}, {"dry_run": True})
+    assert not any(i.field == "dry_run" for i in issues)
+
+
 def test_problematic_availability_disabled(watchdog, db_session, mocker):
     watchdog.config["problematic_torrents"] = {
         "availability_enabled": False,

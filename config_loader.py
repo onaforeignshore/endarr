@@ -78,6 +78,8 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "log_level": "INFO",
     },
     "pending_imports_cleanup_hours": 1,
+    "dry_run": False,
+    "dry_run_track_state": False,
 }
 
 def _ensure_arr_ids(config: Dict[str, Any]) -> None:
