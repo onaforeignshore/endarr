@@ -48,12 +48,11 @@ def test_handle_existing_torrent_skips_ignored(watchdog, db_session):
 
 def test_speed_threshold_cleanup(watchdog, db_session, mocker):
     # Enable speed threshold in config
-    watchdog.config["stalled_download_cleanup"] = {
-        "enabled": True,
-        "min_speed_kb": 5,
-        "min_speed_duration": 2,
-        "action": "delete",
-        "blacklist": False
+    watchdog.config["problematic_torrents"] = {
+        "slow_speed_enabled": True,
+        "slow_speed_kb": 5,
+        "slow_speed_duration": 2,
+        "policy_blacklist": False
     }
     mock_download = watchdog.download_client
     dl = Download(hash="slow1", grab_id=None, ignored=False, speed_below_threshold_since=None)

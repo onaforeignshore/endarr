@@ -99,7 +99,12 @@ class Watchdog:
     def _cycle(self) -> None:
         """Perform one full cycle: fetch torrents, process new/existing, prune grabs."""
         self.logger.debug("{bold}Watchdog{reset} Cycle starting")
-        torrents = self.download_client.get_torrents()
+        # Connectivity guard: skip the cycle if the download client is unreachable
+        try:
+            torrents = self.download_client.get_torrents()
+        except Exception as e:
+            self.logger.warning("{bold}Watchdog{reset} Skipping cycle: download client unreachable: %s", e)
+            return
         db = SessionLocal()
         try:
             known_hashes = {d.hash for d in db.query(Download.hash).all()}
@@ -165,8 +170,8 @@ class Watchdog:
         db,
     ) -> bool:
         """Check if torrent should be deleted due to slow download speed."""
-        cleanup_cfg = self.config.get("stalled_download_cleanup", {})
-        if not cleanup_cfg.get("enabled", False):
+        prob_cfg = self.config.get("problematic_torrents", {})
+        if not prob_cfg.get("slow_speed_enabled", False):
             return False
 
         progress = torrent_info.get("progress", 0.0)
@@ -176,10 +181,10 @@ class Watchdog:
                 db.commit()
             return False
 
-        min_speed_kb = cleanup_cfg.get("min_speed_kb", 10)
-        min_speed_duration = cleanup_cfg.get("min_speed_duration", 300)
-        action = cleanup_cfg.get("action", "delete")
-        blacklist_on_delete = cleanup_cfg.get("blacklist", False)
+        min_speed_kb = prob_cfg.get("slow_speed_kb", 10)
+        min_speed_duration = prob_cfg.get("slow_speed_duration", 300)
+        action = "delete"
+        blacklist_on_delete = prob_cfg.get("policy_blacklist", False)
 
         dlspeed = torrent_info.get("dlspeed", 0)
         dlspeed_kb = dlspeed / 1024.0
@@ -603,13 +608,16 @@ class Watchdog:
             download.availability_zero_since = None
             db.commit()
 
+        # Grace period: only count stalls for torrents older than stall_min_age
+        # (already enforced by is_stalled). Strike reset on recovery is handled below.
+
         # Strike system
         progress = torrent_info.get("progress", 0.0)
         added_on = torrent_info.get("added_on", 0)
         age = time.time() - added_on
-        cleanup_cfg = self.config.get("stalled_download_cleanup", {})
-        stall_min_age = cleanup_cfg.get("min_age_seconds", 300)
-        stall_progress_threshold = cleanup_cfg.get("min_progress", 0.05)
+        prob_cfg = self.config.get("problematic_torrents", {})
+        stall_min_age = prob_cfg.get("stalled_min_age", 300)
+        stall_progress_threshold = prob_cfg.get("stalled_min_progress", 0.05)
 
         is_stalled = (state in STALL_STATES and progress < stall_progress_threshold and age > stall_min_age)
 
