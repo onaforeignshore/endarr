@@ -30,6 +30,7 @@ export function initTorrentsForm(loadConfig, saveConfig) {
     const emptyPlaceholder = document.getElementById('emptyConditionsPlaceholder')
     const successIdleSeconds = document.getElementById('successIdleSeconds')
     const successAvailabilitySeconds = document.getElementById('successAvailabilitySeconds')
+    const unmonitorOnImport = document.getElementById('unmonitorOnImport')
     const uploadAmountInput = document.getElementById('uploadAmount')
     const minSeedersInput = document.getElementById('minSeeders')
     const enableIdle = document.getElementById('enableIdle')
@@ -281,6 +282,10 @@ export function initTorrentsForm(loadConfig, saveConfig) {
                 <div id="modalOverrideConditionsList" class="conditions-list"></div>
                 <div id="modalEmptyConditionsPlaceholder" class="placeholder-card" style="display: none;">No conditions – click + Add Condition to add one.</div>
             </div>
+            <div class="checkbox-group" style="margin-top: 12px;">
+                <input type="checkbox" id="modalOverrideUnmonitorOnImport" ${override?.unmonitor_on_import ? 'checked' : ''}>
+                <label for="modalOverrideUnmonitorOnImport">Unmonitor on import</label>
+            </div>
             ${advancedFieldsHtml}
         `
 
@@ -375,6 +380,9 @@ export function initTorrentsForm(loadConfig, saveConfig) {
                         const minSeedersEl = document.getElementById('modalOverrideMinSeeders')
                         if (minSeedersEl)
                             newOverride.min_seeders = parseInt(minSeedersEl.value, 10) || 0
+                        const unmonitorEl = document.getElementById('modalOverrideUnmonitorOnImport')
+                        if (unmonitorEl)
+                            newOverride.unmonitor_on_import = unmonitorEl.checked
                         if (isEdit) arrOverrides[editingIndex] = newOverride
                         else arrOverrides.push(newOverride)
                         const config = await loadConfig()
@@ -436,6 +444,7 @@ export function initTorrentsForm(loadConfig, saveConfig) {
         const defaults = config.defaults || {}
         successIdleSeconds.value = defaults.idle_seconds || 3600
         successAvailabilitySeconds.value = defaults.no_availability_seconds || 7200
+        if (unmonitorOnImport) unmonitorOnImport.checked = defaults.unmonitor_on_import || false
         policyModeSelect.value = defaults.delete_policy || 'none'
         uploadAmountInput.value = defaults.upload_amount_bytes || 0
         minSeedersInput.value = defaults.min_seeders || 0
@@ -495,6 +504,7 @@ export function initTorrentsForm(loadConfig, saveConfig) {
             seed_time_seconds: parseInt(document.getElementById('seedTime')?.value, 10) || 86400,
             idle_seconds: parseInt(successIdleSeconds.value, 10) || 3600,
             no_availability_seconds: parseInt(successAvailabilitySeconds.value, 10) || 7200,
+            unmonitor_on_import: unmonitorOnImport ? unmonitorOnImport.checked : false,
             deletion_rules:
                 policyModeSelect.value === 'calculated'
                     ? {

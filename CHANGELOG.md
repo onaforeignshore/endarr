@@ -3,6 +3,7 @@
 ### Fixed
 
 - **Problematic-torrent triggers respect their enable toggles** – the stalled strike system, and the idle/no-availability problematic triggers, now check `stalled_enabled`/`idle_enabled`/`availability_enabled` before firing; unticking a section disables it without discarding the stored thresholds. Problematic idle and no-availability triggers are now actually evaluated by the watchdog (previously dead config).
+- **Unmonitor on import** – new `unmonitor_on_import` option (Successful Torrents, and per-ARR override) asks the *Arr to unmonitor the movie/episode(s)/album after a successful import, via the *Arr monitor endpoints. Defaults to off.
 - **Malicious torrents no longer resurrect** – a torrent flagged as malicious (dangerous file such as `.exe`) was deleted once, but when it reappeared in the client the watchdog cleared its `deleted_at` and treated it as healthy; since `dangerous_files` was already 2 the file scan was skipped, so the torrent stayed active forever. The watchdog now re-deletes any torrent with `dangerous_files == 2` (and never resurrects one) instead of undeleting it.
 - **Problematic-torrent config unified** – the legacy `stalled_download_cleanup` block is retired; its fields now live in `problematic_torrents` and old configs are migrated automatically. The watchdog reads the unified block, so UI edits take effect without a restart.
 - **Error-state handling is non-destructive** – torrents that enter an error state are moved to a "problematic" category and their files are kept for inspection instead of being deleted.

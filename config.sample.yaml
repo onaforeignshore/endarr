@@ -80,6 +80,7 @@ defaults:
   strike_blacklist: false                     # Add to blacklist on strike deletion
   policy_blacklist: false                     # Add to blacklist when seeding policy is met
   search_on_delete: false                     # Tell *Arr to search for replacement
+  unmonitor_on_import: false                  # Unmonitor the media in *Arr after successful import
 
 # ── Calculated Policy Rules (only used when delete_policy = "calculated") ──
 # These are usually defined in the UI. You can also specify them manually here.

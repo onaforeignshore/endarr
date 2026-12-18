@@ -35,6 +35,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "policy_blacklist": False,
         "upgrade_action": "move_category",
         "upgrade_category": "upgraded",
+        "unmonitor_on_import": False,
     },
     "arrs": [],
     "categories": {},

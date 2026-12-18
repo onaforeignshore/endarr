@@ -210,6 +210,34 @@ def handle_grab(data: Dict[str, Any]):
     return jsonify({"status": "grabbed"}), 200
 
 
+def _maybe_unmonitor(arr_client, arr_name: str, data: Dict[str, Any], config: Dict[str, Any],
+                    arr_id: Optional[str], category: Optional[str]) -> None:
+    """Unmonitor the imported media in *Arr when configured to do so."""
+    if not arr_client:
+        return
+    try:
+        policy = get_policy_for_torrent(config, arr_id, category or "")
+    except Exception:
+        policy = {}
+    if not policy.get("unmonitor_on_import", False):
+        return
+    try:
+        if arr_name == "radarr":
+            movie_id = (data.get("movie") or {}).get("id")
+            if movie_id is not None:
+                arr_client.unmonitor_media("movie", movie_id)
+        elif arr_name == "sonarr":
+            episode_ids = [e.get("id") for e in (data.get("episodes") or []) if e.get("id") is not None]
+            if episode_ids:
+                arr_client.unmonitor_media("episode", episode_ids)
+        elif arr_name == "lidarr":
+            album_id = (data.get("album") or {}).get("id")
+            if album_id is not None:
+                arr_client.unmonitor_media("album", album_id)
+    except Exception as e:
+        logger.warning("{bold}DownloadEvent{reset} Unmonitor failed: %s", e)
+
+
 def handle_download(data: Dict[str, Any]):
     """Process a Download event.
 
@@ -263,6 +291,21 @@ def handle_download(data: Dict[str, Any]):
     db = SessionLocal()
     try:
         download = db.query(Download).filter(Download.hash == download_id.lower()).first()
+
+        # Resolve the ARR client instance for this event (used for unmonitoring).
+        resolved_arr_id = arr_client
+        if not resolved_arr_id:
+            matches = [a.get("id") for a in arrs if a.get("type") == arr_name and a.get("enabled", True) and a.get("id")]
+            if len(matches) == 1:
+                resolved_arr_id = matches[0]
+        if not resolved_arr_id:
+            # Fall back to the first enabled ARR of this type in config order.
+            for a in arrs:
+                if a.get("type") == arr_name and a.get("enabled", True) and a.get("id"):
+                    resolved_arr_id = a.get("id")
+                    break
+        arr_client_instance = current_app.config.get("ARR_CLIENTS", {}).get(resolved_arr_id) if resolved_arr_id else None
+
         if not download:
             # No download record yet – create pending import entry
             pending = PendingImport(
@@ -274,11 +317,19 @@ def handle_download(data: Dict[str, Any]):
             )
             db.add(pending)
             db.commit()
+            _maybe_unmonitor(arr_client_instance, arr_name, data, config, resolved_arr_id, "")
             logger.info("{bold}DownloadEvent{reset} {yellow}[PENDING]{reset} Recorded pending import for {cyan}%s{reset} (torrent not yet seen in client)", download_id)
             return jsonify({"status": "pending"}), 200
 
         # else existing download: set import_completed_at as before...
         download.import_completed_at = time.time()
+
+        arr_id_for_policy = resolved_arr_id
+        if download.grab_id:
+            grab = db.query(Grab).filter(Grab.id == download.grab_id).first()
+            if grab and grab.arr_id:
+                arr_id_for_policy = grab.arr_id
+        arr_client_instance = current_app.config.get("ARR_CLIENTS", {}).get(arr_id_for_policy) or arr_client_instance
 
         if is_upgrade and media_id:
             old_download = db.query(Download).join(Grab).filter(
@@ -316,6 +367,7 @@ def handle_download(data: Dict[str, Any]):
                 old_download.replaced_by_hash = download.hash
                 download.upgraded_at = time.time()
         db.commit()
+        _maybe_unmonitor(arr_client_instance, arr_name, data, config, arr_id_for_policy, download.category)
         logger.info("{bold}DownloadEvent{reset} {green}[SUCCESS]{reset} Processed for {cyan}%s{reset} (upgrade=%s)", download_id, is_upgrade)
     except Exception as e:
         logger.exception("{bold}DownloadEvent{reset} {red}[ERROR]{reset} %s", e)

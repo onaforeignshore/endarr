@@ -98,6 +98,18 @@ class ArrClient:
         """
         return self._request("POST", endpoint, json=data)
 
+    def put(self, endpoint: str, data: Optional[Dict] = None) -> Optional[Dict[str, Any]]:
+        """Perform a PUT request.
+
+        Args:
+            endpoint: API endpoint.
+            data: JSON payload.
+
+        Returns:
+            JSON response or None.
+        """
+        return self._request("PUT", endpoint, json=data)
+
     def delete(self, endpoint: str, params: Optional[Dict] = None) -> bool:
         """Perform a DELETE request.
 
@@ -257,6 +269,30 @@ class ArrClient:
             if len(records) < page_size:
                 break
         return None
+
+    def unmonitor_media(self, media_type: str, ids: Any) -> bool:
+        """Unmonitor one or more media items on this *Arr instance.
+
+        Args:
+            media_type: "movie", "episode", or "album".
+            ids: A single id or a list of ids to unmonitor.
+
+        Returns:
+            True if the request succeeded, False otherwise.
+        """
+        try:
+            id_list = [int(x) for x in (ids if isinstance(ids, (list, tuple)) else [ids])]
+        except (TypeError, ValueError):
+            return False
+        if not id_list:
+            return False
+        if isinstance(self, RadarrClient):
+            return self.put("/movie/editor", data={"movieIds": id_list, "monitored": False}) is not None
+        if isinstance(self, SonarrClient):
+            return self.put("/episode/monitor", data={"episodeIds": id_list, "monitored": False}) is not None
+        if isinstance(self, LidarrClient):
+            return self.put("/album/monitor", data={"albumIds": id_list, "monitored": False}) is not None
+        return False
 
     def search_for_media(self, media_type: str, media_id: int) -> bool:
         """Trigger a search based on media type.

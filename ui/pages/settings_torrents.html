@@ -44,6 +44,14 @@
         <div id="emptyConditionsPlaceholder" class="placeholder-card" style="display: none;">No conditions – click + Add Condition to add one.</div>
     </div>
 
+    <div class="checkbox-row checkbox-row-spaced" style="margin-top: 12px;">
+        <input type="checkbox" id="unmonitorOnImport">
+        <label for="unmonitorOnImport">Unmonitor on import</label>
+        <span class="tooltip"><i class="fas fa-question-circle tooltip-icon" aria-hidden="true"></i>
+            <span class="tooltip-text" role="tooltip">Unmonitor the movie/episode/album in the *Arr after a successful import so it is not re-searched.</span>
+        </span>
+    </div>
+
     <!-- Hidden ratio and seed time fields -->
     <div style="display: none;">
         <input type="number" id="ratioGoal" data-field="defaults.ratio_goal" step="0.1" value="2.0">
