@@ -201,18 +201,3 @@ class DelugeClient(DownloadClient):
         for t in status.get(b"trackers", []):
             trackers.append({"url": t[b"url"].decode()})
         return trackers
-
-    def get_torrent_by_save_path(self, path: str) -> Optional[Dict[str, Any]]:
-        """Find torrent by save path.
-
-        Args:
-            path: File path prefix.
-
-        Returns:
-            Torrent dictionary if found, else None.
-        """
-        torrents = self.get_torrents()
-        for t in torrents:
-            if t.get("save_path") and path.startswith(t["save_path"]):
-                return t
-        return None

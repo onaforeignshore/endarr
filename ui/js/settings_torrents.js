@@ -42,7 +42,6 @@ export function initTorrentsForm(loadConfig, saveConfig) {
     const stalledSettings = document.getElementById('stalledSettings')
     const stalledMinAge = document.getElementById('stalledMinAge')
     const stalledMinProgress = document.getElementById('stalledMinProgress')
-    const stalledStrikeThreshold = document.getElementById('stalledStrikeThreshold')
     const enableSlowSpeed = document.getElementById('enableSlowSpeed')
     const slowSpeedSettings = document.getElementById('slowSpeedSettings')
     const slowSpeedKb = document.getElementById('slowSpeedKb')
@@ -461,7 +460,6 @@ export function initTorrentsForm(loadConfig, saveConfig) {
         enableStalled.checked = problem.stalled_enabled || false
         stalledMinAge.value = problem.stalled_min_age || 300
         stalledMinProgress.value = problem.stalled_min_progress || 0.05
-        stalledStrikeThreshold.value = problem.stalled_strike_threshold || 3
         enableSlowSpeed.checked = problem.slow_speed_enabled || false
         slowSpeedKb.value = problem.slow_speed_kb || 10
         slowSpeedDuration.value = problem.slow_speed_duration || 300
@@ -519,7 +517,6 @@ export function initTorrentsForm(loadConfig, saveConfig) {
             stalled_enabled: enableStalled.checked,
             stalled_min_age: parseInt(stalledMinAge.value, 10),
             stalled_min_progress: parseFloat(stalledMinProgress.value),
-            stalled_strike_threshold: parseInt(stalledStrikeThreshold.value, 10),
             slow_speed_enabled: enableSlowSpeed.checked,
             slow_speed_kb: parseInt(slowSpeedKb.value, 10),
             slow_speed_duration: parseInt(slowSpeedDuration.value, 10),

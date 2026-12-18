@@ -66,14 +66,4 @@ class DownloadClient(ABC):
         """
         pass
 
-    @abstractmethod
-    def get_torrent_by_save_path(self, path: str) -> Optional[Dict[str, Any]]:
-        """Find a torrent whose save path matches the given prefix.
-
-        Args:
-            path: The file path to match.
-
-        Returns:
-            The torrent dictionary if found, otherwise None.
-        """
-        pass
+    

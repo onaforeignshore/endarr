@@ -104,7 +104,6 @@ problematic_torrents:
   stalled_enabled: false
   stalled_min_age: 300                        # e.g., 300 or "5m"
   stalled_min_progress: 0.05                  # 0.0–1.0; values >1 treated as percentage
-  stalled_strike_threshold: 3                 # Must be ≥ 1
   slow_speed_enabled: false
   slow_speed_kb: 10                           # Minimum speed in KB/s
   slow_speed_duration: 300                    # e.g., 300 or "5m"

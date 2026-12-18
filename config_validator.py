@@ -427,7 +427,7 @@ def _validate_problematic(original: dict, merged: dict, issues: List[ValidationI
         elif key == "stalled_min_progress":
             if not _validate_positive_float(value):
                 _add_issue(issues, field, f"Must be between 0 and 1 (found {value})")
-        elif key in ("idle_seconds", "availability_seconds", "stalled_min_age", "stalled_strike_threshold",
+        elif key in ("idle_seconds", "availability_seconds", "stalled_min_age",
                      "slow_speed_kb", "slow_speed_duration", "max_download_time_hours"):
             if not _validate_positive_int(value):
                 _add_issue(issues, field, f"Must be a non-negative integer (found {value})")

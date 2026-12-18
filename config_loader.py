@@ -56,7 +56,6 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "stalled_enabled": False,
         "stalled_min_age": 300,
         "stalled_min_progress": 0.05,
-        "stalled_strike_threshold": 3,
         "slow_speed_enabled": False,
         "slow_speed_kb": 10,
         "slow_speed_duration": 300,
@@ -297,19 +296,6 @@ def is_protected(
         elif tracker_domain == domain:
             return True
     return False
-
-
-def get_arr_config(config: Dict[str, Any], arr_name: str) -> Dict[str, Any]:
-    """Get configuration for a specific ARR.
-
-    Args:
-        config: Full configuration dictionary.
-        arr_name: Name of the ARR.
-
-    Returns:
-        ARR configuration dictionary (may be empty).
-    """
-    return config.get("arrs", {}).get(arr_name, {})
 
 
 def get_config_issues() -> List[ValidationIssue]:

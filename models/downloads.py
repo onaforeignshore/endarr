@@ -25,7 +25,6 @@ class Download(Base):
     last_check: Mapped[float | None] = mapped_column(Float, nullable=True)
     deleted_at: Mapped[float | None] = mapped_column(Float, nullable=True)
     delete_reason: Mapped[str | None] = mapped_column(String, nullable=True)
-    manual_override: Mapped[bool] = mapped_column(Boolean, default=False)
     replaced_by_hash: Mapped[str | None] = mapped_column(String, nullable=True)
     replaces_hash: Mapped[str | None] = mapped_column(String, nullable=True)
     upgraded_at: Mapped[float | None] = mapped_column(Float, nullable=True)

@@ -223,18 +223,3 @@ class FloodClient(DownloadClient):
         """
         data = self._request("GET", f"torrents/{torrent_hash}/trackers")
         return [{"url": t["url"]} for t in data]
-
-    def get_torrent_by_save_path(self, path: str) -> Optional[Dict[str, Any]]:
-        """Find torrent by save path.
-
-        Args:
-            path: File path prefix.
-
-        Returns:
-            Torrent dictionary if found, else None.
-        """
-        torrents = self.get_torrents()
-        for t in torrents:
-            if t.get("save_path") and path.startswith(t["save_path"]):
-                return t
-        return None

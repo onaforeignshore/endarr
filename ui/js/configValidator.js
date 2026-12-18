@@ -156,12 +156,6 @@ export function validateProblematicSection(problematic) {
             validator: (v) => validateProgress(v, 'problematic_torrents.stalled_min_progress'),
         },
         {
-            field: 'problematic_torrents.stalled_strike_threshold',
-            value: problematic.stalled_strike_threshold,
-            validator: (v) =>
-                validatePositiveInt(v, 'problematic_torrents.stalled_strike_threshold', false),
-        },
-        {
             field: 'problematic_torrents.slow_speed_kb',
             value: problematic.slow_speed_kb,
             validator: (v) => validatePositiveInt(v, 'problematic_torrents.slow_speed_kb'),
