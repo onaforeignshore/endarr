@@ -311,11 +311,7 @@ def handle_download(data: Dict[str, Any]):
         download = db.query(Download).filter(Download.hash == download_id.lower()).first()
 
         # Resolve the ARR client instance for this event (used for unmonitoring).
-        resolved_arr_id = arr_client
-        if not resolved_arr_id:
-            matches = [a.get("id") for a in arrs if a.get("type") == arr_name and a.get("enabled", True) and a.get("id")]
-            if len(matches) == 1:
-                resolved_arr_id = matches[0]
+        resolved_arr_id = _resolve_arr_id(arr_client, arr_name, arrs)
         if not resolved_arr_id:
             # Fall back to the first enabled ARR of this type in config order.
             for a in arrs:

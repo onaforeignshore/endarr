@@ -286,13 +286,11 @@ class ArrClient:
             return False
         if not id_list:
             return False
-        if isinstance(self, RadarrClient):
-            return self.put("/movie/editor", data={"movieIds": id_list, "monitored": False}) is not None
-        if isinstance(self, SonarrClient):
-            return self.put("/episode/monitor", data={"episodeIds": id_list, "monitored": False}) is not None
-        if isinstance(self, LidarrClient):
-            return self.put("/album/monitor", data={"albumIds": id_list, "monitored": False}) is not None
-        return False
+        endpoint = getattr(self, "unmonitor_endpoint", None)
+        key = getattr(self, "unmonitor_ids_key", None)
+        if not endpoint or not key:
+            return False
+        return self.put(endpoint, data={key: id_list, "monitored": False}) is not None
 
     def search_for_media(self, media_type: str, media_id: int) -> bool:
         """Trigger a search based on media type.
@@ -327,6 +325,8 @@ class SonarrClient(ArrClient):
     """Sonarr API client (v3 by default; v5 on request)."""
 
     queue_include_unknown_param = "includeUnknownSeriesItems"
+    unmonitor_endpoint = "/episode/monitor"
+    unmonitor_ids_key = "episodeIds"
 
     def get_episode_ids_for_file(self, episode_file_id: Any) -> List[int]:
         """Return the episode ids attached to an episode file.
@@ -360,7 +360,7 @@ class SonarrClient(ArrClient):
             timeout: Request timeout.
             api_version: "v3" or "v5". None (default) keeps v3.
         """
-        super().__init__(base_url.rstrip('/'), api_key, timeout)
+        super().__init__(base_url, api_key, timeout)
         self._api_version = "/api/v5" if api_version == "v5" else "/api/v3"
 
     def detect_api_version(self) -> str:
@@ -390,10 +390,12 @@ class RadarrClient(ArrClient):
     """Radarr API client (v3 by default; v5 on request)."""
 
     queue_include_unknown_param = "includeUnknownMovieItems"
+    unmonitor_endpoint = "/movie/editor"
+    unmonitor_ids_key = "movieIds"
 
     def __init__(self, base_url: str, api_key: str, timeout: int = 30, api_version: Optional[str] = None) -> None:
         """Initialise Radarr client."""
-        super().__init__(base_url.rstrip('/'), api_key, timeout)
+        super().__init__(base_url, api_key, timeout)
         self._api_version = "/api/v5" if api_version == "v5" else "/api/v3"
 
     def detect_api_version(self) -> str:
@@ -423,8 +425,10 @@ class LidarrClient(ArrClient):
     """Lidarr API client (v1)."""
 
     queue_include_unknown_param = "includeUnknownArtistItems"
+    unmonitor_endpoint = "/album/monitor"
+    unmonitor_ids_key = "albumIds"
 
     def __init__(self, base_url: str, api_key: str, timeout: int = 30) -> None:
         """Initialise Lidarr client."""
-        super().__init__(base_url.rstrip('/'), api_key, timeout)
+        super().__init__(base_url, api_key, timeout)
         self._api_version = "/api/v1"
