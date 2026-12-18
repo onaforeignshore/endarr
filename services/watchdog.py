@@ -547,7 +547,13 @@ class Watchdog:
                 self.logger.info("{bold}Watchdog{reset} Skipping error‑state deletion of protected torrent {cyan}%s{reset}", name)
                 db.commit()
                 return
-            self.download_client.delete_torrent(torrent_hash, delete_files=True)
+            # Non-destructive: keep files, move to a problem category if possible
+            # Non-destructive: keep the torrent and its files, just move it to a
+            # problem category so the user can inspect it.
+            try:
+                self.download_client.set_torrent_category(torrent_hash, "problematic")
+            except Exception as e:
+                self.logger.debug("{bold}Watchdog{reset} Could not move torrent to problem category: %s", e)
             download.deleted_at = time.time()
             download.delete_reason = "error_state"
             self.logger.info("{bold}Watchdog{reset} Deleted torrent {cyan}%s{reset} due to error state", name)
