@@ -2,6 +2,12 @@
 
 ### Fixed
 
+- **Health checker logs failures** – the background health checker discarded the exception when a download or ARR client check failed; it now logs the cause at warning level.
+- **`_find_queue_record` includes unknown queue items** – the queue scan omitted the app-specific `includeUnknown*Items` parameter, so unmatched (unknown) items — the common case when blocklisting a rejected release — were filtered out and blocklisting silently failed.
+- **`apply_sort` validates inputs** – unknown sort columns and invalid sort orders are now warned about and normalized instead of being silently ignored.
+- **Per-torrent grab scans batched** – the watchdog scanned the whole grabs table for every torrent in every cycle; grabs are now fetched once per cycle.
+- **ARR init no longer raises NameError** – `client_id` was referenced before assignment in the API-version detection block.
+
 - **Problematic-torrent triggers respect their enable toggles** – the stalled strike system, and the idle/no-availability problematic triggers, now check `stalled_enabled`/`idle_enabled`/`availability_enabled` before firing; unticking a section disables it without discarding the stored thresholds. Problematic idle and no-availability triggers are now actually evaluated by the watchdog (previously dead config).
 - **Unmonitor on import** – new `unmonitor_on_import` option (Successful Torrents, and per-ARR override) asks the *Arr to unmonitor the movie/episode(s)/album after a successful import, via the *Arr monitor endpoints. Defaults to off.
 - **Malicious torrents no longer resurrect** – a torrent flagged as malicious (dangerous file such as `.exe`) was deleted once, but when it reappeared in the client the watchdog cleared its `deleted_at` and treated it as healthy; since `dangerous_files` was already 2 the file scan was skipped, so the torrent stayed active forever. The watchdog now re-deletes any torrent with `dangerous_files == 2` (and never resurrects one) instead of undeleting it.
