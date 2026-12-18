@@ -989,3 +989,123 @@ def test_non_matching_error_message_still_deleted(watchdog, db_session, mocker):
     watchdog._handle_existing_torrent(db_session, torrent_info)
     db_session.refresh(dl)
     assert dl.deleted_at is not None
+
+
+def test_per_arr_ignored_error_message_skips(watchdog, db_session, mocker):
+    """Per-ARR ignored_error_messages filter skips matching torrents."""
+    watchdog.config["problematic_torrents"] = {"error_state_enabled": True}
+    watchdog.config["arrs_overrides"] = {
+        "deletion": [{"arr_id": "radarr_1", "ignored_error_messages": ["tracker timeout"]}]
+    }
+    grab = Grab(id=50, release_title="Ignored Torrent", arr_name="radarr",
+                arr_id="radarr_1", media_id="1", media_type="movie",
+                grabbed_at=time.time())
+    db_session.add(grab)
+    db_session.commit()
+    dl = Download(hash="perarrignored", grab_id=grab.id, ignored=False,
+                  dangerous_files=1)
+    db_session.add(dl)
+    db_session.commit()
+    mocker.patch.object(watchdog.download_client, "delete_torrent")
+    mocker.patch.object(watchdog.download_client, "get_torrent_files", return_value=[])
+    mocker.patch.object(watchdog.download_client, "get_torrent_trackers", return_value=[])
+    mocker.patch("services.watchdog.get_policy_for_torrent", return_value={"delete_policy": "none"})
+    mocker.patch("services.watchdog.should_delete_torrent", return_value=False)
+    mocker.patch("services.watchdog.should_delete_after_import", return_value=False)
+    torrent_info = {"hash": "perarrignored", "name": "Ignored Torrent", "state": "error",
+                    "error_message": "Tracker timeout while connecting",
+                    "tags": [], "added_on": time.time(), "ratio": 0.0,
+                    "num_seeds": 0, "num_peers": 0}
+    watchdog._handle_existing_torrent(db_session, torrent_info)
+    db_session.refresh(dl)
+    assert dl.deleted_at is None
+
+
+def test_per_arr_ignored_error_message_does_not_apply_other_arr(watchdog, db_session, mocker):
+    """An arr without the filter still deletes on error state."""
+    watchdog.config["problematic_torrents"] = {"error_state_enabled": True}
+    watchdog.config["arrs_overrides"] = {
+        "deletion": [{"arr_id": "radarr_1", "ignored_error_messages": ["tracker timeout"]}]
+    }
+    grab = Grab(id=51, release_title="Other Torrent", arr_name="sonarr",
+                arr_id="sonarr_1", media_id="1", media_type="episode",
+                grabbed_at=time.time())
+    db_session.add(grab)
+    db_session.commit()
+    dl = Download(hash="perarrother", grab_id=grab.id, ignored=False,
+                  dangerous_files=1)
+    db_session.add(dl)
+    db_session.commit()
+    mock_delete = mocker.patch.object(watchdog.download_client, "delete_torrent")
+    mocker.patch.object(watchdog.download_client, "set_torrent_category")
+    mocker.patch.object(watchdog.download_client, "get_torrent_files", return_value=[])
+    mocker.patch.object(watchdog.download_client, "get_torrent_trackers", return_value=[])
+    mocker.patch("services.watchdog.get_policy_for_torrent", return_value={"delete_policy": "none"})
+    mocker.patch("services.watchdog.should_delete_torrent", return_value=False)
+    mocker.patch("services.watchdog.should_delete_after_import", return_value=False)
+    torrent_info = {"hash": "perarrother", "name": "Other Torrent", "state": "error",
+                    "error_message": "Tracker timeout while connecting",
+                    "tags": [], "added_on": time.time(), "ratio": 0.0,
+                    "num_seeds": 0, "num_peers": 0}
+    watchdog._handle_existing_torrent(db_session, torrent_info)
+    db_session.refresh(dl)
+    assert dl.deleted_at is not None
+
+
+def test_per_arr_error_state_threshold_override(watchdog, db_session, mocker):
+    """Per-ARR error_state_enabled override enables deletion when global is off."""
+    watchdog.config["problematic_torrents"] = {"error_state_enabled": False}
+    watchdog.config["arrs_overrides"] = {
+        "deletion": [{"arr_id": "radarr_1", "error_state_enabled": True}]
+    }
+    grab = Grab(id=52, release_title="Err Override", arr_name="radarr",
+                arr_id="radarr_1", media_id="1", media_type="movie",
+                grabbed_at=time.time())
+    db_session.add(grab)
+    db_session.commit()
+    dl = Download(hash="perarrerr", grab_id=grab.id, ignored=False,
+                  dangerous_files=1)
+    db_session.add(dl)
+    db_session.commit()
+    mocker.patch.object(watchdog.download_client, "delete_torrent")
+    mocker.patch.object(watchdog.download_client, "set_torrent_category")
+    mocker.patch.object(watchdog.download_client, "get_torrent_files", return_value=[])
+    mocker.patch.object(watchdog.download_client, "get_torrent_trackers", return_value=[])
+    mocker.patch("services.watchdog.get_policy_for_torrent", return_value={"delete_policy": "none"})
+    mocker.patch("services.watchdog.should_delete_torrent", return_value=False)
+    mocker.patch("services.watchdog.should_delete_after_import", return_value=False)
+    torrent_info = {"hash": "perarrerr", "name": "Err Override", "state": "error",
+                    "tags": [], "added_on": time.time(), "ratio": 0.0,
+                    "num_seeds": 0, "num_peers": 0}
+    watchdog._handle_existing_torrent(db_session, torrent_info)
+    db_session.refresh(dl)
+    assert dl.deleted_at is not None
+
+
+def test_per_arr_max_download_time_override(watchdog, db_session, mocker):
+    """Per-ARR max_download_time_hours override triggers deletion."""
+    watchdog.config["problematic_torrents"] = {"max_download_time_hours": 0}
+    watchdog.config["arrs_overrides"] = {
+        "deletion": [{"arr_id": "radarr_1", "max_download_time_hours": 1}]
+    }
+    grab = Grab(id=53, release_title="Slow", arr_name="radarr",
+                arr_id="radarr_1", media_id="1", media_type="movie",
+                grabbed_at=time.time())
+    db_session.add(grab)
+    db_session.commit()
+    dl = Download(hash="perarrmdl", grab_id=grab.id, ignored=False,
+                  import_completed_at=None, dangerous_files=1)
+    db_session.add(dl)
+    db_session.commit()
+    mocker.patch.object(watchdog.download_client, "delete_torrent")
+    mocker.patch.object(watchdog.download_client, "get_torrent_files", return_value=[])
+    mocker.patch.object(watchdog.download_client, "get_torrent_trackers", return_value=[])
+    mocker.patch("services.watchdog.get_policy_for_torrent", return_value={"delete_policy": "none"})
+    mocker.patch("services.watchdog.should_delete_torrent", return_value=False)
+    mocker.patch("services.watchdog.should_delete_after_import", return_value=False)
+    torrent_info = {"hash": "perarrmdl", "name": "Slow", "state": "downloading",
+                    "tags": [], "added_on": time.time() - 7200, "ratio": 0.0,
+                    "num_seeds": 0, "num_peers": 0}
+    watchdog._handle_existing_torrent(db_session, torrent_info)
+    db_session.refresh(dl)
+    assert dl.deleted_at is not None
