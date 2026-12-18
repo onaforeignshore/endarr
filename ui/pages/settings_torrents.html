@@ -32,7 +32,7 @@
                 <span class="tooltip"><i class="fas fa-question-circle tooltip-icon"></i><span class="tooltip-text">How *Arr imports files. Move deletes the torrent after import and triggers search/blocklist if configured.</span></span>
             </label>
             <div class="input-wrapper">
-                <select id="importMode">
+                <select id="importMode" data-field="defaults.import_mode">
                     <option value="auto">Auto (detect)</option>
                     <option value="copy">Copy (keep seeding)</option>
                     <option value="move">Move (delete after import)</option>
@@ -133,7 +133,7 @@
         </div>
     </div>
     <div class="checkbox-row checkbox-row-spaced" style="margin-top: 12px;">
-        <input type="checkbox" id="unmonitorOnImport">
+        <input type="checkbox" id="unmonitorOnImport" data-field="defaults.unmonitor_on_import">
         <label for="unmonitorOnImport">Unmonitor on import</label>
         <span class="tooltip"><i class="fas fa-question-circle tooltip-icon" aria-hidden="true"></i>
             <span class="tooltip-text" role="tooltip">Unmonitor the movie/episode/album in the *Arr after a successful import so it is not re-searched.</span>
@@ -159,7 +159,7 @@
         <!-- Idle timeout -->
         <div class="problematic-cell">
             <div class="checkbox-row">
-                <input type="checkbox" id="enableIdle">
+                <input type="checkbox" id="enableIdle" data-field="problematic_torrents.idle_enabled">
                 <label for="enableIdle">Idle timeout (no upload activity)</label>
                 <span class="tooltip"><i class="fas fa-question-circle tooltip-icon" aria-hidden="true"></i>
                     <span class="tooltip-text" role="tooltip">Delete if no upload activity for this duration (any state).</span>
@@ -185,7 +185,7 @@
         <!-- No availability -->
         <div class="problematic-cell">
             <div class="checkbox-row">
-                <input type="checkbox" id="enableAvailability">
+                <input type="checkbox" id="enableAvailability" data-field="problematic_torrents.availability_enabled">
                 <label for="enableAvailability">No availability (zero seeds/peers)</label>
                 <span class="tooltip"><i class="fas fa-question-circle tooltip-icon" aria-hidden="true"></i>
                     <span class="tooltip-text" role="tooltip">Delete if torrent has zero seeds and zero peers for this duration.</span>
@@ -211,7 +211,7 @@
         <!-- Stalled download cleanup -->
         <div class="problematic-cell">
             <div class="checkbox-row">
-                <input type="checkbox" id="enableStalled">
+                <input type="checkbox" id="enableStalled" data-field="problematic_torrents.stalled_enabled">
                 <label for="enableStalled">Stalled download cleanup</label>
                 <span class="tooltip"><i class="fas fa-question-circle tooltip-icon" aria-hidden="true"></i>
                     <span class="tooltip-text" role="tooltip">Delete torrents stuck at low progress for too long.</span>
@@ -250,7 +250,7 @@
         <!-- Slow download speed cleanup -->
         <div class="problematic-cell">
             <div class="checkbox-row">
-                <input type="checkbox" id="enableSlowSpeed">
+                <input type="checkbox" id="enableSlowSpeed" data-field="problematic_torrents.slow_speed_enabled">
                 <label for="enableSlowSpeed">Slow download speed cleanup</label>
                 <span class="tooltip"><i class="fas fa-question-circle tooltip-icon" aria-hidden="true"></i>
                     <span class="tooltip-text" role="tooltip">Delete torrents downloading below a minimum speed for too long.</span>
@@ -290,7 +290,7 @@
     </div>
 
     <div class="checkbox-row checkbox-row-spaced">
-        <input type="checkbox" id="enableErrorState">
+        <input type="checkbox" id="enableErrorState" data-field="problematic_torrents.error_state_enabled">
         <label for="enableErrorState">Delete on error state</label>
         <span class="tooltip"><i class="fas fa-question-circle tooltip-icon" aria-hidden="true"></i>
             <span class="tooltip-text" role="tooltip">Delete torrent immediately if it enters an error state.</span>
