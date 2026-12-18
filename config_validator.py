@@ -509,6 +509,23 @@ def _validate_arrs_overrides(original: dict, merged: dict, issues: List[Validati
     if not isinstance(overrides, dict):
         _add_issue(issues, "arrs_overrides", "Must be a dictionary")
         return
+    deletion = overrides.get("deletion")
+    if deletion is not None:
+        if not isinstance(deletion, list):
+            _add_issue(issues, "arrs_overrides.deletion", "Must be a list")
+        else:
+            for idx, ov in enumerate(deletion):
+                if not isinstance(ov, dict):
+                    _add_issue(issues, f"arrs_overrides.deletion[{idx}]", "Must be a dictionary")
+                    continue
+                if "ignored_error_messages" in ov:
+                    val = ov["ignored_error_messages"]
+                    if not isinstance(val, list):
+                        _add_issue(issues, f"arrs_overrides.deletion[{idx}].ignored_error_messages", f"Must be a list (found {type(val).__name__})")
+                    else:
+                        for item in val:
+                            if not isinstance(item, str):
+                                _add_issue(issues, f"arrs_overrides.deletion[{idx}].ignored_error_messages", f"All entries must be strings (found {item})")
 
     arr_ids = {arr["id"] for arr in merged.get("arrs", []) if arr.get("id")}
 

@@ -481,10 +481,29 @@ class Watchdog:
         self.logger.warning("{bold}Watchdog{reset} Deleted malicious torrent {cyan}%s{reset}", name)
         return True
 
-    def _ignored_error_filters(self) -> List[str]:
-        """Return the configured ignored-error-message filters (lowercased)."""
-        prob = self.config.get("problematic_torrents", {}) or {}
-        filters = prob.get("ignored_error_messages", []) or []
+    def _arr_override_for(self, arr_id: Optional[str]) -> Optional[Dict[str, Any]]:
+        """Return the per-ARR deletion override for the given arr id, if any."""
+        if not arr_id:
+            return None
+        overrides = (self.config.get("arrs_overrides") or {}).get("deletion") or []
+        for ov in overrides:
+            if ov.get("arr_id") == arr_id or ov.get("arrId") == arr_id:
+                return ov
+        return None
+
+    def _ignored_error_filters(self, arr_id: Optional[str] = None) -> List[str]:
+        """Return ignored-error-message filters (lowercased) for an arr.
+
+        A per-ARR override that defines ignored_error_messages wins over the
+        global problematic_torrents value. An override that omits the key
+        falls back to the global list.
+        """
+        override = self._arr_override_for(arr_id)
+        if override is not None and "ignored_error_messages" in override:
+            filters = override.get("ignored_error_messages") or []
+        else:
+            prob = self.config.get("problematic_torrents", {}) or {}
+            filters = prob.get("ignored_error_messages", []) or []
         return [str(f).lower() for f in filters if str(f).strip()]
 
     def _torrent_error_text(self, torrent_info: Dict[str, Any]) -> str:
@@ -495,9 +514,9 @@ class Watchdog:
                 return str(val).lower()
         return ""
 
-    def _is_ignored_error(self, torrent_info: Dict[str, Any]) -> bool:
+    def _is_ignored_error(self, torrent_info: Dict[str, Any], arr_id: Optional[str] = None) -> bool:
         """Return True if the torrent's error text matches an ignored filter."""
-        filters = self._ignored_error_filters()
+        filters = self._ignored_error_filters(arr_id)
         if not filters:
             return False
         text = self._torrent_error_text(torrent_info)
@@ -513,27 +532,6 @@ class Watchdog:
         save_path = torrent_info.get("save_path", "")
         total_size = torrent_info.get("total_size", 0)
         added_on = torrent_info.get("added_on", time.time())
-
-        # Ignore torrents whose error text matches a configured filter.
-        if self._is_ignored_error(torrent_info):
-            self.logger.debug(
-                "{bold}Watchdog{reset} Ignoring torrent {cyan}%s{reset} (error text matches filter)", name
-            )
-            download = Download(
-                hash=torrent_hash,
-                name=name,
-                grab_id=None,
-                client_id=self.client_id,
-                added_to_client_at=added_on,
-                save_path=save_path,
-                total_size=total_size,
-                category=category,
-                ignored=True,
-                import_completed_at=None,
-            )
-            db.add(download)
-            db.commit()
-            return
 
         normalized_name = normalize_release_title(name)
 
@@ -579,6 +577,27 @@ class Watchdog:
             import_completed_at = None
 
         if grab:
+            # Ignore torrents whose error text matches a configured filter.
+            if self._is_ignored_error(torrent_info, getattr(grab, "arr_id", None)):
+                self.logger.debug(
+                    "{bold}Watchdog{reset} Ignoring torrent {cyan}%s{reset} (error text matches filter)", name
+                )
+                download = Download(
+                    hash=torrent_hash,
+                    name=name,
+                    grab_id=None,
+                    client_id=self.client_id,
+                    added_to_client_at=added_on,
+                    save_path=save_path,
+                    total_size=total_size,
+                    category=category,
+                    ignored=True,
+                    import_completed_at=None,
+                )
+                db.add(download)
+                db.commit()
+                return
+
             # Check if this grab_id is already used by another download
             existing = db.query(Download).filter(Download.grab_id == grab.id).first()
             if existing:
@@ -693,8 +712,15 @@ class Watchdog:
             )
             return
 
+        # Resolve arr id from the grab, if any, for per-ARR filters.
+        arr_id = None
+        if download.grab_id:
+            grab = db.query(Grab).filter(Grab.id == download.grab_id).first()
+            if grab is not None:
+                arr_id = grab.arr_id
+
         # Ignore torrents whose error text matches a configured filter.
-        if self._is_ignored_error(torrent_info):
+        if self._is_ignored_error(torrent_info, arr_id):
             self.logger.debug(
                 "{bold}Watchdog{reset} Skipping torrent {cyan}%s{reset} (error text matches filter)", name
             )

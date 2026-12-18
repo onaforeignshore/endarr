@@ -296,6 +296,10 @@ export function initTorrentsForm(loadConfig, saveConfig) {
                     <option value="move" ${override?.import_mode === 'move' ? 'selected' : ''}>Move</option>
                 </select>
             </div>
+            <div class="form-group" style="margin-top: 12px;">
+                <label for="modalOverrideIgnoredErrors">Ignored error messages (one per line)</label>
+                <textarea id="modalOverrideIgnoredErrors" rows="3" style="width:100%;">${escapeHtml((override?.ignored_error_messages || []).join('\n'))}</textarea>
+            </div>
             ${advancedFieldsHtml}
         `
 
@@ -396,6 +400,10 @@ export function initTorrentsForm(loadConfig, saveConfig) {
                         const importModeEl = document.getElementById('modalOverrideImportMode')
                         if (importModeEl)
                             newOverride.import_mode = importModeEl.value
+                        const ignoredErrorsEl = document.getElementById('modalOverrideIgnoredErrors')
+                        if (ignoredErrorsEl)
+                            newOverride.ignored_error_messages = ignoredErrorsEl.value
+                                .split('\n').map((s) => s.trim()).filter(Boolean)
                         if (isEdit) arrOverrides[editingIndex] = newOverride
                         else arrOverrides.push(newOverride)
                         const config = await loadConfig()
