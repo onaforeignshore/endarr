@@ -11,19 +11,35 @@
     <h2 id="successful-heading">Successful Torrents</h2>
     <p class="section-note">What to do after a torrent is successfully imported.</p>
 
-    <div class="form-grid">
-        <label for="globalDeletePolicyMode">
-            Policy Mode
-            <span class="tooltip"><i class="fas fa-question-circle tooltip-icon"></i><span class="tooltip-text">Select how Endarr decides when to delete torrents after import. Calculated uses conditions you define.</span></span>
-        </label>
-        <div class="input-wrapper">
-            <select id="globalDeletePolicyMode" data-field="defaults.delete_policy">
-                <option value="none">None</option>
-                <option value="immediate">Immediate</option>
-                <option value="calculated">Calculated</option>
-            </select>
+    <div class="advanced-two-col" style="margin-bottom: 16px;">
+        <div class="form-grid" style="margin-bottom: 0;">
+            <label for="globalDeletePolicyMode">
+                Policy Mode
+                <span class="tooltip"><i class="fas fa-question-circle tooltip-icon"></i><span class="tooltip-text">Select how Endarr decides when to delete torrents after import. Calculated uses conditions you define.</span></span>
+            </label>
+            <div class="input-wrapper">
+                <select id="globalDeletePolicyMode" data-field="defaults.delete_policy">
+                    <option value="none">None</option>
+                    <option value="immediate">Immediate</option>
+                    <option value="calculated">Calculated</option>
+                </select>
+            </div>
+            <div aria-hidden="true"></div>
         </div>
-        <div aria-hidden="true"></div>
+        <div class="form-grid" style="margin-bottom: 0;">
+            <label for="importMode">
+                Import Mode
+                <span class="tooltip"><i class="fas fa-question-circle tooltip-icon"></i><span class="tooltip-text">How *Arr imports files. Move deletes the torrent after import and triggers search/blocklist if configured.</span></span>
+            </label>
+            <div class="input-wrapper">
+                <select id="importMode">
+                    <option value="auto">Auto (detect)</option>
+                    <option value="copy">Copy (keep seeding)</option>
+                    <option value="move">Move (delete after import)</option>
+                </select>
+            </div>
+            <div aria-hidden="true"></div>
+        </div>
     </div>
 
     <div id="deletionRulesContainer" role="region" aria-label="Seeding goals conditions">
@@ -121,17 +137,6 @@
         <label for="unmonitorOnImport">Unmonitor on import</label>
         <span class="tooltip"><i class="fas fa-question-circle tooltip-icon" aria-hidden="true"></i>
             <span class="tooltip-text" role="tooltip">Unmonitor the movie/episode/album in the *Arr after a successful import so it is not re-searched.</span>
-        </span>
-    </div>
-    <div class="form-row" style="margin-top: 12px;">
-        <label for="importMode">Import mode</label>
-        <select id="importMode">
-            <option value="auto">Auto (detect)</option>
-            <option value="copy">Copy (files stay, keep seeding)</option>
-            <option value="move">Move (files leave, delete after import)</option>
-        </select>
-        <span class="tooltip"><i class="fas fa-question-circle tooltip-icon" aria-hidden="true"></i>
-            <span class="tooltip-text" role="tooltip">How *Arr imports files. Move deletes the torrent after import and triggers search/blocklist if configured.</span>
         </span>
     </div>
 </div>
