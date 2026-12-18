@@ -834,6 +834,69 @@ def test_import_mode_dry_run_no_delete(watchdog, db_session, mocker):
     assert dl.deleted_at is None
 
 
+def test_max_deletable_percentage_blocks_deletion(watchdog, db_session, mocker):
+    """When the safety cap is reached, further deletions are skipped."""
+    watchdog._max_deletions_this_cycle = 1
+    watchdog._deletions_this_cycle = 1
+    grab = Grab(id=30, release_title='Capped Movie', arr_name='radarr', media_id='1',
+                media_type='movie', grabbed_at=time.time())
+    db_session.add(grab)
+    db_session.commit()
+    dl = Download(hash='capped1', grab_id=grab.id, ignored=False,
+                  import_completed_at=time.time(), dangerous_files=1)
+    db_session.add(dl)
+    db_session.commit()
+    policy = {'delete_policy': 'immediate', 'import_mode': 'copy'}
+    mocker.patch('services.watchdog.get_policy_for_torrent', return_value=policy)
+    mocker.patch('services.watchdog.should_delete_torrent', return_value=False)
+    mocker.patch('services.watchdog.should_delete_after_import', return_value=True)
+    mock_delete = mocker.patch.object(watchdog.download_client, 'delete_torrent')
+    mocker.patch.object(watchdog.download_client, 'get_torrent_files', return_value=[])
+    mocker.patch.object(watchdog.download_client, 'get_torrent_trackers', return_value=[])
+    torrent_info = {'hash': 'capped1', 'name': 'Capped Movie', 'ratio': 0.0,
+                    'num_seeds': 0, 'num_peers': 0, 'tags': [], 'added_on': time.time()}
+    watchdog._handle_existing_torrent(db_session, torrent_info)
+    mock_delete.assert_not_called()
+    db_session.refresh(dl)
+    assert dl.deleted_at is None
+
+
+def test_max_deletable_percentage_allows_when_under_cap(watchdog, db_session, mocker):
+    """When under the cap, deletion proceeds and increments the counter."""
+    watchdog._max_deletions_this_cycle = 2
+    watchdog._deletions_this_cycle = 1
+    grab = Grab(id=31, release_title='Allowed Movie', arr_name='radarr', media_id='2',
+                media_type='movie', grabbed_at=time.time())
+    db_session.add(grab)
+    db_session.commit()
+    dl = Download(hash='allowed1', grab_id=grab.id, ignored=False,
+                  import_completed_at=time.time(), dangerous_files=1)
+    db_session.add(dl)
+    db_session.commit()
+    policy = {'delete_policy': 'immediate', 'import_mode': 'copy'}
+    mocker.patch('services.watchdog.get_policy_for_torrent', return_value=policy)
+    mocker.patch('services.watchdog.should_delete_torrent', return_value=False)
+    mocker.patch('services.watchdog.should_delete_after_import', return_value=True)
+    mock_delete = mocker.patch.object(watchdog.download_client, 'delete_torrent')
+    mocker.patch.object(watchdog.download_client, 'get_torrent_files', return_value=[])
+    mocker.patch.object(watchdog.download_client, 'get_torrent_trackers', return_value=[])
+    torrent_info = {'hash': 'allowed1', 'name': 'Allowed Movie', 'ratio': 0.0,
+                    'num_seeds': 0, 'num_peers': 0, 'tags': [], 'added_on': time.time()}
+    watchdog._handle_existing_torrent(db_session, torrent_info)
+    mock_delete.assert_called_once()
+    assert watchdog._deletions_this_cycle == 2
+
+
+def test_max_deletable_percentage_config_validation():
+    from config_validator import validate_config
+    issues = validate_config({"max_deletable_percentage": 150}, {"max_deletable_percentage": 150})
+    assert any(i.field == "max_deletable_percentage" for i in issues)
+    issues = validate_config({"max_deletable_percentage": 25}, {"max_deletable_percentage": 25})
+    assert not any(i.field == "max_deletable_percentage" for i in issues)
+    issues = validate_config({"max_deletable_percentage": "x"}, {"max_deletable_percentage": "x"})
+    assert any(i.field == "max_deletable_percentage" for i in issues)
+
+
 def test_import_mode_config_validation():
     from config_validator import validate_config
     issues = validate_config({"defaults": {"import_mode": "bogus"}},

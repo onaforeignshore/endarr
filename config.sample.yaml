@@ -166,6 +166,11 @@ dangerous_extensions:
 # deleted.
 # dry_run_track_state: false
 
+# Safety cap: maximum percentage of torrents that may be deleted in a single
+# watchdog cycle (0 = disabled, no cap). Helps prevent mass deletion from a
+# bad policy or a transient tracker outage.
+# max_deletable_percentage: 0
+
 # ── Watchdog ─────────────────────────────────
 watchdog:
   interval_seconds: 900                       # e.g., 900 or "15m"

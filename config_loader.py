@@ -81,6 +81,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "pending_imports_cleanup_hours": 1,
     "dry_run": False,
     "dry_run_track_state": False,
+    "max_deletable_percentage": 0,
 }
 
 def _ensure_arr_ids(config: Dict[str, Any]) -> None:

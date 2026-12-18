@@ -587,6 +587,12 @@ def _validate_dry_run(original: dict, issues: List[ValidationIssue]) -> None:
         _add_issue(issues, "dry_run", f"Must be a boolean (found {original['dry_run']})")
     if "dry_run_track_state" in original and not isinstance(original["dry_run_track_state"], bool):
         _add_issue(issues, "dry_run_track_state", f"Must be a boolean (found {original['dry_run_track_state']})")
+    if "max_deletable_percentage" in original:
+        v = original["max_deletable_percentage"]
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            _add_issue(issues, "max_deletable_percentage", f"Must be a number (found {v})")
+        elif v < 0 or v > 100:
+            _add_issue(issues, "max_deletable_percentage", f"Must be between 0 and 100 (found {v})")
 
 
 def validate_config(original: Dict[str, Any], merged: Dict[str, Any]) -> List[ValidationIssue]:
