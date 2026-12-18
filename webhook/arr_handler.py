@@ -148,9 +148,15 @@ def handle_grab(data: Dict[str, Any]):
         if blacklisted:
             logger.info("{bold}Grab{reset} {yellow}[BLOCKED]{reset} Release {cyan}%s{reset} is blacklisted (reason=%s). Ignoring.",
                         release_title, blacklisted.reason)
-            arr_client = current_app.config.get("ARR_CLIENTS", {}).get(arr_name)
-            if arr_client:
-                arr_client.reject_release(
+            resolved_arr_id = _resolve_arr_id(arr_client, arr_name, arrs)
+            if not resolved_arr_id:
+                for a in arrs:
+                    if a.get("type") == arr_name and a.get("enabled", True) and a.get("id"):
+                        resolved_arr_id = a.get("id")
+                        break
+            arr_client_instance = current_app.config.get("ARR_CLIENTS", {}).get(resolved_arr_id) if resolved_arr_id else None
+            if arr_client_instance:
+                arr_client_instance.reject_release(
                     release_title,
                     reason=f"Blacklisted: {blacklisted.reason}",
                     download_id=data.get("downloadId"),

@@ -131,6 +131,7 @@ def test_webhook_grab_blacklisted_rejects_release(client, db_session, mocker):
     # Mock ArrClient reject_release method
     mock_arr_client = mocker.Mock()
     mock_arr_client.reject_release.return_value = True
+    client.application.config['ENDARR_CONFIG'] = {'webhook_key': 'testkey', 'arrs': [{'id': 'radarr', 'type': 'radarr', 'enabled': True}]}
     client.application.config['ARR_CLIENTS'] = {'radarr': mock_arr_client}
 
     payload = {
