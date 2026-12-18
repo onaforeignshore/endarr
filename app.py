@@ -375,6 +375,9 @@ def save_config(config_dict: dict[str, Any]) -> None:
     try:
         save_yaml_config(config_dict, config_path)
         app.config["ENDARR_CONFIG"] = config_dict
+        # Keep running watchdogs in sync with the saved config
+        for w in watchdogs:
+            w.config = config_dict
         logger.info("{bold}Config{reset} Saved to {cyan}%s{reset}", config_path)
     except Exception as e:
         logger.exception("{bold}Config{reset} {red}[ERROR]{reset} Failed to save config to %s: %s", config_path, e)
