@@ -373,3 +373,99 @@ def test_malicious_torrent_redeleted_on_reappear(watchdog, db_session, mocker):
     assert dl.deleted_at is not None
     assert dl.delete_reason == 'malicious'
     mock_delete.assert_called_once()
+
+
+def test_problematic_idle_cleanup(watchdog, db_session, mocker):
+    watchdog.config["problematic_torrents"] = {
+        "idle_enabled": True,
+        "idle_seconds": 2,
+        "policy_blacklist": False,
+    }
+    mock_download = watchdog.download_client
+    dl = Download(hash="idle1", grab_id=None, ignored=False, category="", availability_zero_since=None)
+    db_session.add(dl)
+    db_session.commit()
+    torrent_info = {
+        "hash": "idle1",
+        "name": "Idle Torrent",
+        "upspeed": 0,
+        "last_activity": time.time() - 10,
+        "tags": [],
+    }
+    deleted = watchdog._check_problematic_idle(torrent_info, dl, db_session)
+    assert deleted is True
+    mock_download.delete_torrent.assert_called_once()
+    assert dl.deleted_at is not None
+    assert dl.delete_reason == "problematic_idle"
+
+
+def test_problematic_idle_disabled(watchdog, db_session, mocker):
+    watchdog.config["problematic_torrents"] = {
+        "idle_enabled": False,
+        "idle_seconds": 2,
+        "policy_blacklist": False,
+    }
+    mock_download = watchdog.download_client
+    dl = Download(hash="idle2", grab_id=None, ignored=False, category="", availability_zero_since=None)
+    db_session.add(dl)
+    db_session.commit()
+    torrent_info = {
+        "hash": "idle2",
+        "name": "Idle Torrent",
+        "upspeed": 0,
+        "last_activity": time.time() - 10,
+        "tags": [],
+    }
+    deleted = watchdog._check_problematic_idle(torrent_info, dl, db_session)
+    assert deleted is False
+    mock_download.delete_torrent.assert_not_called()
+    assert dl.deleted_at is None
+
+
+def test_problematic_availability_cleanup(watchdog, db_session, mocker):
+    watchdog.config["problematic_torrents"] = {
+        "availability_enabled": True,
+        "availability_seconds": 2,
+        "policy_blacklist": False,
+    }
+    mock_download = watchdog.download_client
+    dl = Download(hash="avail1", grab_id=None, ignored=False, category="",
+                  availability_zero_since=time.time() - 10)
+    db_session.add(dl)
+    db_session.commit()
+    torrent_info = {
+        "hash": "avail1",
+        "name": "No-Peers Torrent",
+        "num_seeds": 0,
+        "num_peers": 0,
+        "tags": [],
+    }
+    deleted = watchdog._check_problematic_availability(torrent_info, dl, db_session)
+    assert deleted is True
+    mock_download.delete_torrent.assert_called_once()
+    assert dl.deleted_at is not None
+    assert dl.delete_reason == "problematic_availability"
+
+
+def test_problematic_availability_disabled(watchdog, db_session, mocker):
+    watchdog.config["problematic_torrents"] = {
+        "availability_enabled": False,
+        "availability_seconds": 2,
+        "policy_blacklist": False,
+    }
+    mock_download = watchdog.download_client
+    dl = Download(hash="avail2", grab_id=None, ignored=False, category="",
+                  availability_zero_since=time.time() - 10)
+    db_session.add(dl)
+    db_session.commit()
+    torrent_info = {
+        "hash": "avail2",
+        "name": "No-Peers Torrent",
+        "num_seeds": 0,
+        "num_peers": 0,
+        "tags": [],
+    }
+    deleted = watchdog._check_problematic_availability(torrent_info, dl, db_session)
+    assert deleted is False
+    mock_download.delete_torrent.assert_not_called()
+    assert dl.deleted_at is None

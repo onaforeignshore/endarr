@@ -178,6 +178,95 @@ class Watchdog:
         self.logger.debug("{bold}Watchdog{reset} Cycle finished")
         self.last_run = time.time()
 
+    def _check_problematic_idle(
+        self,
+        torrent_info: Dict[str, Any],
+        download: Download,
+        db,
+    ) -> bool:
+        """Delete a torrent that has been idle (no upload) too long.
+
+        Returns True if the torrent was deleted.
+        """
+        prob_cfg = self.config.get("problematic_torrents", {})
+        if not prob_cfg.get("idle_enabled", False):
+            return False
+        idle_threshold = prob_cfg.get("idle_seconds", 0) or 0
+        if idle_threshold <= 0:
+            return False
+        upload_speed = torrent_info.get("upspeed", 0)
+        last_activity = torrent_info.get("last_activity", 0)
+        now = time.time()
+        idle_seconds = now - last_activity if last_activity > 0 else 0
+        if not (upload_speed == 0 and idle_seconds >= idle_threshold):
+            return False
+        name = torrent_info.get("name", torrent_info.get("hash"))
+        tags = normalize_tags(torrent_info.get("tags"))
+        cat = download.category or ""
+        if is_protected(self.config, tags, cat, ""):
+            self.logger.info(
+                "{bold}Watchdog{reset} Skipping problematic-idle deletion of protected torrent {cyan}%s{reset}",
+                name,
+            )
+            db.commit()
+            return False
+        self.download_client.delete_torrent(torrent_info["hash"], delete_files=True)
+        download.deleted_at = now
+        download.delete_reason = "problematic_idle"
+        self.logger.info(
+            "{bold}Watchdog{reset} Deleted torrent {cyan}%s{reset} due to problematic idle timeout (%.0f sec)",
+            name, idle_seconds,
+        )
+        if prob_cfg.get("policy_blacklist", False):
+            self._blacklist_torrent(db, download, torrent_info, reason="problematic_idle")
+        db.commit()
+        return True
+
+    def _check_problematic_availability(
+        self,
+        torrent_info: Dict[str, Any],
+        download: Download,
+        db,
+    ) -> bool:
+        """Delete a torrent that has had zero seeds/peers too long.
+
+        Returns True if the torrent was deleted.
+        """
+        prob_cfg = self.config.get("problematic_torrents", {})
+        if not prob_cfg.get("availability_enabled", False):
+            return False
+        avail_threshold = prob_cfg.get("availability_seconds", 0) or 0
+        if avail_threshold <= 0:
+            return False
+        seeds = torrent_info.get("num_seeds", 0)
+        peers = torrent_info.get("num_peers", 0)
+        if not (seeds + peers == 0 and download.availability_zero_since is not None):
+            return False
+        now = time.time()
+        if (now - download.availability_zero_since) < avail_threshold:
+            return False
+        name = torrent_info.get("name", torrent_info.get("hash"))
+        tags = normalize_tags(torrent_info.get("tags"))
+        cat = download.category or ""
+        if is_protected(self.config, tags, cat, ""):
+            self.logger.info(
+                "{bold}Watchdog{reset} Skipping problematic-availability deletion of protected torrent {cyan}%s{reset}",
+                name,
+            )
+            db.commit()
+            return False
+        self.download_client.delete_torrent(torrent_info["hash"], delete_files=True)
+        download.deleted_at = now
+        download.delete_reason = "problematic_availability"
+        self.logger.info(
+            "{bold}Watchdog{reset} Deleted torrent {cyan}%s{reset} due to problematic no-availability timeout",
+            name,
+        )
+        if prob_cfg.get("policy_blacklist", False):
+            self._blacklist_torrent(db, download, torrent_info, reason="problematic_availability")
+        db.commit()
+        return True
+
     def _check_speed_threshold(
         self,
         torrent_info: Dict[str, Any],
@@ -615,65 +704,12 @@ class Watchdog:
                 return
 
         # Problematic idle timeout (no upload activity)
-        prob_cfg = self.config.get("problematic_torrents", {})
-        if prob_cfg.get("idle_enabled", False):
-            idle_threshold = prob_cfg.get("idle_seconds", 0) or 0
-            if idle_threshold > 0:
-                upload_speed = torrent_info.get("upspeed", 0)
-                last_activity = torrent_info.get("last_activity", 0)
-                now = time.time()
-                idle_seconds = now - last_activity if last_activity > 0 else 0
-                if upload_speed == 0 and idle_seconds >= idle_threshold:
-                    tags = normalize_tags(torrent_info.get("tags"))
-                    cat = download.category or ""
-                    if is_protected(self.config, tags, cat, ""):
-                        self.logger.info(
-                            "{bold}Watchdog{reset} Skipping problematic-idle deletion of protected torrent {cyan}%s{reset}",
-                            name,
-                        )
-                        db.commit()
-                        return
-                    self.download_client.delete_torrent(torrent_hash, delete_files=True)
-                    download.deleted_at = now
-                    download.delete_reason = "problematic_idle"
-                    self.logger.info(
-                        "{bold}Watchdog{reset} Deleted torrent {cyan}%s{reset} due to problematic idle timeout (%.0f sec)",
-                        name, idle_seconds,
-                    )
-                    if prob_cfg.get("policy_blacklist", False):
-                        self._blacklist_torrent(db, download, torrent_info, reason="problematic_idle")
-                    db.commit()
-                    return
+        if self._check_problematic_idle(torrent_info, download, db):
+            return
 
         # Problematic no-availability timeout (zero seeds/peers)
-        if prob_cfg.get("availability_enabled", False):
-            avail_threshold = prob_cfg.get("availability_seconds", 0) or 0
-            if avail_threshold > 0:
-                seeds = torrent_info.get("num_seeds", 0)
-                peers = torrent_info.get("num_peers", 0)
-                if seeds + peers == 0 and download.availability_zero_since is not None:
-                    now = time.time()
-                    if (now - download.availability_zero_since) >= avail_threshold:
-                        tags = normalize_tags(torrent_info.get("tags"))
-                        cat = download.category or ""
-                        if is_protected(self.config, tags, cat, ""):
-                            self.logger.info(
-                                "{bold}Watchdog{reset} Skipping problematic-availability deletion of protected torrent {cyan}%s{reset}",
-                                name,
-                            )
-                            db.commit()
-                            return
-                        self.download_client.delete_torrent(torrent_hash, delete_files=True)
-                        download.deleted_at = now
-                        download.delete_reason = "problematic_availability"
-                        self.logger.info(
-                            "{bold}Watchdog{reset} Deleted torrent {cyan}%s{reset} due to problematic no-availability timeout",
-                            name,
-                        )
-                        if prob_cfg.get("policy_blacklist", False):
-                            self._blacklist_torrent(db, download, torrent_info, reason="problematic_availability")
-                        db.commit()
-                        return
+        if self._check_problematic_availability(torrent_info, download, db):
+            return
 
         # Speed threshold cleanup
         if self._check_speed_threshold(torrent_info, download, db):
