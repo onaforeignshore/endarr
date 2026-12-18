@@ -253,18 +253,18 @@ class ArrClient:
             The queue record dict, or None when not found.
         """
         for page in range(1, max_pages + 1):
-            result = self.get(
-                "/queue",
-                params={
-                    "page": page,
-                    "pageSize": page_size,
-                    "sortKey": "added",
-                    "sortDirection": "descending",
-                },
-            )
+            params = {
+                "page": page,
+                "pageSize": page_size,
+                "sortKey": "added",
+                "sortDirection": "descending",
+            }
+            if self.queue_include_unknown_param:
+                params[self.queue_include_unknown_param] = "true"
+            result = self.get("/queue", params=params)
             records = (result or {}).get("records") or []
             for record in records:
-                if str(record.get("downloadId") or "").lower() == download_id.lower():
+                if str(record.get("downloadId") or "").lower() == str(download_id or "").lower():
                     return record
             if len(records) < page_size:
                 break
