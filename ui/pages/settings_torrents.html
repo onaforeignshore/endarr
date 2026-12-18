@@ -289,6 +289,16 @@
         </div>
     </div>
 
+    <div class="form-group" style="margin-top: 12px;">
+        <label for="ignoredErrorMessages">
+            Ignored error messages
+            <span class="tooltip"><i class="fas fa-question-circle tooltip-icon" aria-hidden="true"></i>
+                <span class="tooltip-text" role="tooltip">Error text substrings (one per line) that make the watchdog ignore a torrent instead of deleting it. Case-insensitive.</span>
+            </span>
+        </label>
+        <textarea id="ignoredErrorMessages" data-field="problematic_torrents.ignored_error_messages" rows="3" style="width:100%;"></textarea>
+    </div>
+
     <div class="checkbox-row checkbox-row-spaced">
         <input type="checkbox" id="enableErrorState" data-field="problematic_torrents.error_state_enabled">
         <label for="enableErrorState">Delete on error state</label>

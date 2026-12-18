@@ -434,6 +434,13 @@ def _validate_problematic(original: dict, merged: dict, issues: List[ValidationI
                      "slow_speed_kb", "slow_speed_duration", "max_download_time_hours"):
             if not _validate_positive_int(value):
                 _add_issue(issues, field, f"Must be a non-negative integer (found {value})")
+        elif key == "ignored_error_messages":
+            if not isinstance(value, list):
+                _add_issue(issues, field, f"Must be a list (found {type(value).__name__})")
+            else:
+                for item in value:
+                    if not isinstance(item, str):
+                        _add_issue(issues, field, f"All entries must be strings (found {item})")
 
 
 def _validate_general_cleanup(original: dict, merged: dict, issues: List[ValidationIssue]) -> None:

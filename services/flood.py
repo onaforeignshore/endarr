@@ -152,6 +152,7 @@ class FloodClient(DownloadClient):
                 "num_seeds": t.get("seedsConnected", 0),
                 "num_peers": t.get("peersConnected", 0),
                 "tags": tags,
+                "error_message": t.get("message", "") or t.get("errorMessage", "") or "",
             })
         return result
 

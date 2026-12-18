@@ -64,6 +64,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "search_on_delete": False,
         "policy_blacklist": False,
         "error_state_enabled": False,
+        "ignored_error_messages": [],
         "max_download_time_hours": 0,
     },
     "general_cleanup": {

@@ -137,6 +137,7 @@ class QBittorrentClient(DownloadClient):
                 # num_complete/num_incomplete are swarm totals, not connections.
                 "num_peers": t.get("num_leechs", 0),
                 "tags": [s.strip() for s in (t.get("tags", "") or "").split(",") if s.strip()],
+                "error_message": t.get("msg", "") or t.get("tracker_error", "") or "",
             })
         return result
 

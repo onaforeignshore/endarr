@@ -49,6 +49,7 @@ export function initTorrentsForm(loadConfig, saveConfig) {
     const slowSpeedKb = document.getElementById('slowSpeedKb')
     const slowSpeedDuration = document.getElementById('slowSpeedDuration')
     const enableErrorState = document.getElementById('enableErrorState')
+    const ignoredErrorMessages = document.getElementById('ignoredErrorMessages')
     const maxDownloadTime = document.getElementById('maxDownloadTime')
     const torrentAgeDays = document.getElementById('torrentAgeDays')
     const problemSearchOnDelete = document.getElementById('problemSearchOnDelete')
@@ -486,6 +487,7 @@ export function initTorrentsForm(loadConfig, saveConfig) {
         slowSpeedKb.value = problem.slow_speed_kb || 10
         slowSpeedDuration.value = problem.slow_speed_duration || 300
         enableErrorState.checked = problem.error_state_enabled || false
+        if (ignoredErrorMessages) ignoredErrorMessages.value = (problem.ignored_error_messages || []).join('\n')
         maxDownloadTime.value = problem.max_download_time_hours || 0
         problemSearchOnDelete.checked = problem.search_on_delete || false
         problemPolicyBlacklist.checked = problem.policy_blacklist || false
@@ -547,6 +549,9 @@ export function initTorrentsForm(loadConfig, saveConfig) {
             search_on_delete: problemSearchOnDelete.checked,
             policy_blacklist: problemPolicyBlacklist.checked,
             error_state_enabled: enableErrorState.checked,
+            ignored_error_messages: ignoredErrorMessages
+                ? ignoredErrorMessages.value.split('\n').map((s) => s.trim()).filter(Boolean)
+                : [],
             max_download_time_hours: parseInt(maxDownloadTime.value, 10) || 0,
         }
         const problematicErrors = validateProblematicSection(problematicData)

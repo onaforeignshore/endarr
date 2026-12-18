@@ -151,6 +151,7 @@ class RTorrentClient(DownloadClient):
                 "num_peers": t[13],
                 "tags": [],
                 "category": t[15] or "",
+                "error_message": t[14] or "",
             })
         return torrents
 

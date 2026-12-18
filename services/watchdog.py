@@ -481,6 +481,30 @@ class Watchdog:
         self.logger.warning("{bold}Watchdog{reset} Deleted malicious torrent {cyan}%s{reset}", name)
         return True
 
+    def _ignored_error_filters(self) -> List[str]:
+        """Return the configured ignored-error-message filters (lowercased)."""
+        prob = self.config.get("problematic_torrents", {}) or {}
+        filters = prob.get("ignored_error_messages", []) or []
+        return [str(f).lower() for f in filters if str(f).strip()]
+
+    def _torrent_error_text(self, torrent_info: Dict[str, Any]) -> str:
+        """Extract a lowercased error message from a torrent_info dict."""
+        for key in ("error_message", "error_string", "msg", "tracker_error", "message"):
+            val = torrent_info.get(key)
+            if val:
+                return str(val).lower()
+        return ""
+
+    def _is_ignored_error(self, torrent_info: Dict[str, Any]) -> bool:
+        """Return True if the torrent's error text matches an ignored filter."""
+        filters = self._ignored_error_filters()
+        if not filters:
+            return False
+        text = self._torrent_error_text(torrent_info)
+        if not text:
+            return False
+        return any(f in text for f in filters)
+
     def _handle_new_torrent(self, db, torrent_info: Dict[str, Any]) -> None:
         """Process a torrent that appears for the first time."""
         torrent_hash = torrent_info["hash"]
@@ -489,6 +513,27 @@ class Watchdog:
         save_path = torrent_info.get("save_path", "")
         total_size = torrent_info.get("total_size", 0)
         added_on = torrent_info.get("added_on", time.time())
+
+        # Ignore torrents whose error text matches a configured filter.
+        if self._is_ignored_error(torrent_info):
+            self.logger.debug(
+                "{bold}Watchdog{reset} Ignoring torrent {cyan}%s{reset} (error text matches filter)", name
+            )
+            download = Download(
+                hash=torrent_hash,
+                name=name,
+                grab_id=None,
+                client_id=self.client_id,
+                added_to_client_at=added_on,
+                save_path=save_path,
+                total_size=total_size,
+                category=category,
+                ignored=True,
+                import_completed_at=None,
+            )
+            db.add(download)
+            db.commit()
+            return
 
         normalized_name = normalize_release_title(name)
 
@@ -646,6 +691,14 @@ class Watchdog:
                 "{bold}Watchdog{reset} Re-deleted malicious torrent {cyan}%s{reset} (.exe/.scr/... detected)",
                 name,
             )
+            return
+
+        # Ignore torrents whose error text matches a configured filter.
+        if self._is_ignored_error(torrent_info):
+            self.logger.debug(
+                "{bold}Watchdog{reset} Skipping torrent {cyan}%s{reset} (error text matches filter)", name
+            )
+            db.commit()
             return
 
         # Resurrect if previously deleted

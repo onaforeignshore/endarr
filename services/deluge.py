@@ -112,6 +112,7 @@ class DelugeClient(DownloadClient):
                 "num_seeds": t.get(b"num_seeds", 0),
                 "num_peers": t.get(b"num_peers", 0),
                 "tags": [],
+                "error_message": t.get(b"message", b"").decode() if isinstance(t.get(b"message"), (bytes, bytearray)) else (t.get(b"message") or ""),
             })
         return result
 

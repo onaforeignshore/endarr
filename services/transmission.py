@@ -83,6 +83,7 @@ class TransmissionClient(DownloadClient):
             # watchdog keys error handling off the canonical "error" state.
             error_string = getattr(t, "error_string", "") or ""
             state = "error" if error_string else self._map_state(t.status)
+            error_message = error_string
             result.append({
                 "hash": t.hashString,
                 "name": t.name,
@@ -105,6 +106,7 @@ class TransmissionClient(DownloadClient):
                 "num_seeds": t.peers_sending_to_us,
                 "num_peers": t.peers_connected,
                 "tags": t.labels if hasattr(t, "labels") else [],
+                "error_message": error_message,
             })
         return result
 

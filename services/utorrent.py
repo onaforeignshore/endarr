@@ -135,6 +135,7 @@ class UTorrentClient(DownloadClient):
                 "num_seeds": self._col(t, 14),
                 "num_peers": self._col(t, 12),
                 "tags": [],
+                "error_message": "",
             })
         return result
 

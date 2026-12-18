@@ -937,3 +937,55 @@ def test_problematic_availability_disabled(watchdog, db_session, mocker):
     assert deleted is False
     mock_download.delete_torrent.assert_not_called()
     assert dl.deleted_at is None
+
+
+def test_ignored_error_message_skips_deletion(watchdog, db_session, mocker):
+    """A torrent whose error text matches a filter is not deleted."""
+    watchdog.config["problematic_torrents"] = {
+        "error_state_enabled": True,
+        "ignored_error_messages": ["tracker timeout"],
+    }
+    dl = Download(hash='ignorederr', ignored=False, dangerous_files=1)
+    db_session.add(dl)
+    db_session.commit()
+    mock_delete = mocker.patch.object(watchdog.download_client, 'delete_torrent')
+    mocker.patch.object(watchdog.download_client, 'get_torrent_files', return_value=[])
+    mocker.patch.object(watchdog.download_client, 'get_torrent_trackers', return_value=[])
+    mocker.patch('services.watchdog.get_policy_for_torrent',
+                return_value={'delete_policy': 'none'})
+    mocker.patch('services.watchdog.should_delete_torrent', return_value=False)
+    mocker.patch('services.watchdog.should_delete_after_import', return_value=False)
+    torrent_info = {'hash': 'ignorederr', 'name': 'Error Torrent', 'state': 'error',
+                    'error_message': 'Tracker timeout while connecting',
+                    'tags': [], 'added_on': time.time(), 'ratio': 0.0,
+                    'num_seeds': 0, 'num_peers': 0}
+    watchdog._handle_existing_torrent(db_session, torrent_info)
+    db_session.refresh(dl)
+    assert dl.deleted_at is None
+    mock_delete.assert_not_called()
+
+
+def test_non_matching_error_message_still_deleted(watchdog, db_session, mocker):
+    """A torrent whose error text does not match a filter is still deleted."""
+    watchdog.config["problematic_torrents"] = {
+        "error_state_enabled": True,
+        "ignored_error_messages": ["tracker timeout"],
+    }
+    dl = Download(hash='delerr', ignored=False, dangerous_files=1)
+    db_session.add(dl)
+    db_session.commit()
+    mock_delete = mocker.patch.object(watchdog.download_client, 'delete_torrent')
+    mocker.patch.object(watchdog.download_client, 'set_torrent_category')
+    mocker.patch.object(watchdog.download_client, 'get_torrent_files', return_value=[])
+    mocker.patch.object(watchdog.download_client, 'get_torrent_trackers', return_value=[])
+    mocker.patch('services.watchdog.get_policy_for_torrent',
+                return_value={'delete_policy': 'none'})
+    mocker.patch('services.watchdog.should_delete_torrent', return_value=False)
+    mocker.patch('services.watchdog.should_delete_after_import', return_value=False)
+    torrent_info = {'hash': 'delerr', 'name': 'Error Torrent', 'state': 'error',
+                    'error_message': 'Permission denied',
+                    'tags': [], 'added_on': time.time(), 'ratio': 0.0,
+                    'num_seeds': 0, 'num_peers': 0}
+    watchdog._handle_existing_torrent(db_session, torrent_info)
+    db_session.refresh(dl)
+    assert dl.deleted_at is not None
