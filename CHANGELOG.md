@@ -2,6 +2,8 @@
 
 ### Fixed
 
+- **Problematic-torrent triggers respect their enable toggles** – the stalled strike system, and the idle/no-availability problematic triggers, now check `stalled_enabled`/`idle_enabled`/`availability_enabled` before firing; unticking a section disables it without discarding the stored thresholds. Problematic idle and no-availability triggers are now actually evaluated by the watchdog (previously dead config).
+- **Malicious torrents no longer resurrect** – a torrent flagged as malicious (dangerous file such as `.exe`) was deleted once, but when it reappeared in the client the watchdog cleared its `deleted_at` and treated it as healthy; since `dangerous_files` was already 2 the file scan was skipped, so the torrent stayed active forever. The watchdog now re-deletes any torrent with `dangerous_files == 2` (and never resurrects one) instead of undeleting it.
 - **Problematic-torrent config unified** – the legacy `stalled_download_cleanup` block is retired; its fields now live in `problematic_torrents` and old configs are migrated automatically. The watchdog reads the unified block, so UI edits take effect without a restart.
 - **Error-state handling is non-destructive** – torrents that enter an error state are moved to a "problematic" category and their files are kept for inspection instead of being deleted.
 - **Delete-after-import no longer re-grabs** – immediate-policy deletion after import no longer triggers a replacement search or blocklists the release, which previously caused the *Arr to re-grab the same release. Problem-driven deletions keep their search and blocklist side effects.
