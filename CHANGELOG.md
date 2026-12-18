@@ -2,6 +2,8 @@
 
 ### Fixed
 
+- **Problematic-torrent config unified** – the legacy `stalled_download_cleanup` block is retired; its fields now live in `problematic_torrents` and old configs are migrated automatically. The watchdog reads the unified block, so UI edits take effect without a restart.
+- **Error-state handling is non-destructive** – torrents that enter an error state are moved to a "problematic" category and their files are kept for inspection instead of being deleted.
 - **Blacklisted grabs are blocklisted through the *Arr queue** – `reject_release` posted `{releaseTitle, rejected, rejections}` to `/release/push`, but that endpoint is a download-push API: its validator demands `title`, a download URL or magnet, `protocol` and `publishDate`, its `Rejected`/`Rejections` fields are decision-engine outputs, and a valid push makes the *Arr **download** the release. Every call had failed validation — the field mismatch was hiding a landmine. Rejection now matches the webhook's `downloadId` against the *Arr queue and calls `DELETE /queue/{id}?blocklist=true&skipRedownload=true`, the Servarr blocklist path present in Sonarr, Radarr and Lidarr.
 - **DELETE requests get the API version prefix** – `ArrClient.delete()` bypassed the per-app `/api/v3` (Sonarr, Radarr) or `/api/v1` (Lidarr) prefix, so any DELETE hit the app root instead of the API. Prefixing now lives in the base client and applies to every verb.
 - **Queue fetch uses the real parameters** – `includeUnknown` is not a queue parameter; each app spells it `includeUnknownSeriesItems` (Sonarr), `includeUnknownMovieItems` (Radarr) or `includeUnknownArtistItems` (Lidarr), and the fetch now asks for `pageSize=200` explicitly instead of silently taking the API default of 10.
