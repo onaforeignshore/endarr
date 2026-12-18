@@ -15,7 +15,7 @@ from models.torrent_files import TorrentFile
 from utils.titles import normalize_release_title
 from utils.url_utils import extract_domain
 
-from services.deletion_policy import should_delete_torrent
+from services.deletion_policy import should_delete_after_import, should_delete_torrent
 from services.download_client import DownloadClient
 from services.file_scanner import has_dangerous_files
 
@@ -677,9 +677,13 @@ class Watchdog:
 
         # Normal Deletion Policy (guards for min_seeders/upload_amount_bytes are
         # handled inside the policy engine as deletion vetoes)
+        delete_after_import = (
+            should_delete_after_import(policy, bool(download.import_completed_at))
+            and not protected
+        )
         should_delete = should_delete_torrent(
             torrent_info, policy, protected, download.availability_zero_since,
-            import_completed=bool(download.import_completed_at)
+            import_completed=False
         )
 
         self.logger.debug(
@@ -691,7 +695,13 @@ class Watchdog:
             protected
         )
 
-        if should_delete:
+        if delete_after_import:
+            self.download_client.delete_torrent(torrent_hash, delete_files=True)
+            download.deleted_at = time.time()
+            download.delete_reason = "policy_met"
+            db.commit()
+            self.logger.info("{bold}Watchdog{reset} Deleted torrent {cyan}%s{reset} after import (delete-after-import)", name)
+        elif should_delete:
             self.download_client.delete_torrent(torrent_hash, delete_files=True)
             download.deleted_at = time.time()
             download.delete_reason = "policy_met"

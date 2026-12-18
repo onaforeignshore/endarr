@@ -149,11 +149,11 @@ def test_trigger_search_on_deletion(watchdog, db_session, mocker):
 
     # Mock policy with search_on_delete=True
     policy = {
-        'delete_policy': 'immediate',
+        'delete_policy': 'calculated',
         'search_on_delete': True
     }
     mocker.patch('services.watchdog.get_policy_for_torrent', return_value=policy)
-    mocker.patch('services.deletion_policy.should_delete_torrent', return_value=True)
+    mocker.patch('services.watchdog.should_delete_torrent', return_value=True)
     mocker.patch.object(watchdog.download_client, 'delete_torrent')
 
     # Mock ArrClient

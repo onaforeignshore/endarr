@@ -190,7 +190,8 @@ def should_delete_torrent(
     delete_policy = policy.get("delete_policy", "ratio")
 
     if delete_policy == "immediate":
-        base_decision = import_completed
+        # Handled separately by should_delete_after_import; not a problem deletion.
+        return False
     elif delete_policy == "calculated":
         rules = policy.get("deletion_rules") or {}
         conditions = rules.get("conditions") or []
