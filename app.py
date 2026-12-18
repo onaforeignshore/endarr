@@ -329,15 +329,17 @@ def start_health_checker() -> None:
                 try:
                     client.get_torrents()
                     app.config['CLIENT_HEALTH'][name] = True
-                except Exception:
+                except Exception as e:
                     app.config['CLIENT_HEALTH'][name] = False
+                    logger.warning("{bold}HealthChecker{reset} Download client {cyan}%s{reset} unhealthy: %s", name, e)
 
             # Check ARR clients
             for arr_id, arr_client in app.config['ARR_CLIENTS'].items():
                 try:
                     app.config['ARR_HEALTH'][arr_id] = arr_client.health()
-                except Exception:
+                except Exception as e:
                     app.config['ARR_HEALTH'][arr_id] = False
+                    logger.warning("{bold}HealthChecker{reset} ARR client {cyan}%s{reset} unhealthy: %s", arr_id, e)
 
             time.sleep(60)
 
