@@ -533,6 +533,156 @@ def test_dry_run_track_state_reports_deletions(watchdog, db_session, mocker):
     mock_download.delete_torrent.assert_not_called()
 
 
+def test_dry_run_availability_no_delete(watchdog, db_session, mocker):
+    """Dry-run logs availability deletion but does not delete."""
+    watchdog.config["dry_run"] = True
+    watchdog.config["problematic_torrents"] = {
+        "availability_enabled": True,
+        "availability_seconds": 2,
+        "policy_blacklist": False,
+    }
+    mock_download = watchdog.download_client
+    dl = Download(hash="availdry", grab_id=None, ignored=False, category="",
+                  availability_zero_since=time.time() - 10)
+    db_session.add(dl)
+    db_session.commit()
+    torrent_info = {
+        "hash": "availdry",
+        "name": "No-Peers Torrent",
+        "num_seeds": 0,
+        "num_peers": 0,
+        "tags": [],
+    }
+    deleted = watchdog._check_problematic_availability(torrent_info, dl, db_session)
+    assert deleted is True
+    mock_download.delete_torrent.assert_not_called()
+    assert dl.deleted_at is None
+    assert dl.delete_reason is None
+
+
+def test_dry_run_malicious_no_delete(watchdog, db_session, mocker):
+    """Dry-run detects a malicious file but does not delete or blacklist."""
+    watchdog.config["dry_run"] = True
+    mock_download = watchdog.download_client
+    mock_blacklist = mocker.patch.object(watchdog, "_blacklist_torrent")
+    dl = Download(hash="mal_dry", dangerous_files=0, ignored=False)
+    db_session.add(dl)
+    db_session.commit()
+    files = [{"name": "bad.exe"}]
+    deleted = watchdog._delete_if_dangerous(db_session, dl, files, "Malicious", None)
+    assert deleted is True
+    mock_download.delete_torrent.assert_not_called()
+    mock_blacklist.assert_not_called()
+
+
+def test_dry_run_stalled_no_delete(watchdog, db_session, mocker):
+    """Dry-run does not increment strikes or delete stalled torrents."""
+    watchdog.config["dry_run"] = True
+    watchdog.config["problematic_torrents"] = {"stalled_enabled": True, "stalled_min_age": 0, "stalled_min_progress": 0.05}
+    watchdog.config["defaults"] = {"strike_threshold": 1, "strike_action": "delete",
+                                   "strike_blacklist": True, "delete_policy": "none"}
+    mocker.patch('services.watchdog.get_policy_for_torrent', return_value={
+        'strike_threshold': 1, 'strike_action': 'delete', 'strike_blacklist': True,
+        'delete_policy': 'none'
+    })
+    mock_delete = mocker.patch.object(watchdog.download_client, 'delete_torrent')
+    mocker.patch.object(watchdog.download_client, 'get_torrent_files', return_value=[])
+    mocker.patch.object(watchdog.download_client, 'get_torrent_trackers', return_value=[])
+    dl = Download(hash='stalldry', grab_id=None, stall_strikes=0, ignored=False,
+                  added_to_client_at=time.time() - 400, dangerous_files=1)
+    db_session.add(dl)
+    db_session.commit()
+    torrent_info = {
+        'hash': 'stalldry', 'name': 'Stalled Torrent', 'state': 'stalledDL',
+        'progress': 0.01, 'added_on': time.time() - 400, 'num_seeds': 0, 'num_peers': 0,
+        'tags': [],
+    }
+    watchdog._handle_existing_torrent(db_session, torrent_info)
+    db_session.refresh(dl)
+    assert dl.deleted_at is None
+    assert dl.delete_reason is None
+    mock_delete.assert_not_called()
+    assert dl.stall_strikes == 0
+
+
+def test_dry_run_policy_no_delete(watchdog, db_session, mocker):
+    """Dry-run reports policy deletion but does not delete or search."""
+    watchdog.config["dry_run"] = True
+    grab = Grab(id=10, release_title='Policy Movie', arr_name='radarr', media_id='1',
+                media_type='movie', grabbed_at=time.time())
+    db_session.add(grab)
+    db_session.commit()
+    dl = Download(hash='policydry', grab_id=grab.id, ignored=False,
+                  import_completed_at=None, dangerous_files=1)
+    db_session.add(dl)
+    db_session.commit()
+    policy = {'delete_policy': 'calculated', 'search_on_delete': True, 'policy_blacklist': True}
+    mocker.patch('services.watchdog.get_policy_for_torrent', return_value=policy)
+    mocker.patch('services.watchdog.should_delete_torrent', return_value=True)
+    mocker.patch('services.watchdog.should_delete_after_import', return_value=False)
+    mock_delete = mocker.patch.object(watchdog.download_client, 'delete_torrent')
+    mocker.patch.object(watchdog.download_client, 'get_torrent_files', return_value=[])
+    mocker.patch.object(watchdog.download_client, 'get_torrent_trackers', return_value=[])
+    mock_arr_client = mocker.Mock()
+    mock_arr_client.search_for_media.return_value = True
+    watchdog.arr_clients = {'radarr': mock_arr_client}
+    torrent_info = {'hash': 'policydry', 'name': 'Policy Movie', 'ratio': 0.0,
+                    'num_seeds': 0, 'num_peers': 0, 'tags': [], 'added_on': time.time()}
+    watchdog._handle_existing_torrent(db_session, torrent_info)
+    db_session.refresh(dl)
+    assert dl.deleted_at is None
+    mock_delete.assert_not_called()
+    mock_arr_client.search_for_media.assert_not_called()
+
+
+def test_dry_run_age_no_delete(watchdog, db_session, mocker):
+    """Dry-run reports age-based deletion but does not delete."""
+    watchdog.config["dry_run"] = True
+    watchdog.config["general_cleanup"] = {"torrent_age_days": 1}
+    dl = Download(hash='agedry', ignored=False, dangerous_files=1,
+                  added_to_client_at=time.time() - 10 * 86400)
+    db_session.add(dl)
+    db_session.commit()
+    mock_delete = mocker.patch.object(watchdog.download_client, 'delete_torrent')
+    mocker.patch.object(watchdog.download_client, 'get_torrent_files', return_value=[])
+    mocker.patch.object(watchdog.download_client, 'get_torrent_trackers', return_value=[])
+    mocker.patch('services.watchdog.get_policy_for_torrent',
+                return_value={'delete_policy': 'none'})
+    mocker.patch('services.watchdog.should_delete_torrent', return_value=False)
+    mocker.patch('services.watchdog.should_delete_after_import', return_value=False)
+    torrent_info = {'hash': 'agedry', 'name': 'Old Torrent',
+                    'added_on': time.time() - 10 * 86400, 'tags': [],
+                    'ratio': 0.0, 'num_seeds': 0, 'num_peers': 0}
+    watchdog._handle_existing_torrent(db_session, torrent_info)
+    db_session.refresh(dl)
+    assert dl.deleted_at is None
+    mock_delete.assert_not_called()
+
+
+def test_dry_run_error_state_no_delete(watchdog, db_session, mocker):
+    """Dry-run reports error-state move but does not move or mark deleted."""
+    watchdog.config["dry_run"] = True
+    watchdog.config["problematic_torrents"] = {"error_state_enabled": True}
+    dl = Download(hash='errdry', ignored=False, dangerous_files=1)
+    db_session.add(dl)
+    db_session.commit()
+    mock_delete = mocker.patch.object(watchdog.download_client, 'delete_torrent')
+    mock_set_cat = mocker.patch.object(watchdog.download_client, 'set_torrent_category')
+    mocker.patch.object(watchdog.download_client, 'get_torrent_files', return_value=[])
+    mocker.patch.object(watchdog.download_client, 'get_torrent_trackers', return_value=[])
+    mocker.patch('services.watchdog.get_policy_for_torrent',
+                return_value={'delete_policy': 'none'})
+    mocker.patch('services.watchdog.should_delete_torrent', return_value=False)
+    mocker.patch('services.watchdog.should_delete_after_import', return_value=False)
+    torrent_info = {'hash': 'errdry', 'name': 'Error Torrent', 'state': 'error',
+                    'tags': [], 'added_on': time.time(), 'ratio': 0.0,
+                    'num_seeds': 0, 'num_peers': 0}
+    watchdog._handle_existing_torrent(db_session, torrent_info)
+    db_session.refresh(dl)
+    assert dl.deleted_at is None
+    mock_set_cat.assert_not_called()
+
+
 def test_dry_run_config_validation():
     from config_validator import validate_config
     issues = validate_config({"dry_run": "yes"}, {"dry_run": "yes"})
