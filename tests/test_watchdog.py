@@ -269,3 +269,86 @@ def test_list_tags_do_not_break_protection(watchdog, db_session, mocker):
     watchdog.download_client.delete_torrent.assert_not_called()
     db_session.refresh(dl)
     assert dl.deleted_at is None
+
+
+def test_delete_after_import_does_not_search(watchdog, db_session, mocker):
+    """Immediate-policy deletion must not trigger a search or blocklist."""
+    grab = Grab(
+        id=2,
+        release_title='Imported Movie',
+        arr_name='radarr',
+        media_id='456',
+        media_type='movie',
+        grabbed_at=time.time()
+    )
+    db_session.add(grab)
+    db_session.commit()
+
+    dl = Download(
+        hash='import1',
+        grab_id=grab.id,
+        ignored=False,
+        import_completed_at=time.time()
+    )
+    db_session.add(dl)
+    db_session.commit()
+
+    policy = {'delete_policy': 'immediate', 'search_on_delete': True, 'policy_blacklist': True}
+    mocker.patch('services.watchdog.get_policy_for_torrent', return_value=policy)
+    mocker.patch('services.watchdog.should_delete_torrent', return_value=False)
+    mocker.patch('services.watchdog.should_delete_after_import', return_value=True)
+    mocker.patch.object(watchdog.download_client, 'delete_torrent')
+
+    mock_arr_client = mocker.Mock()
+    mock_arr_client.search_for_media.return_value = True
+    watchdog.arr_clients = {'radarr': mock_arr_client}
+
+    torrent_info = {'hash': 'import1', 'name': 'Imported Movie', 'ratio': 0.0, 'num_seeds': 0, 'num_peers': 0}
+    watchdog._handle_existing_torrent(db_session, torrent_info)
+
+    watchdog.download_client.delete_torrent.assert_called_once()
+    db_session.refresh(dl)
+    assert dl.deleted_at is not None
+    mock_arr_client.search_for_media.assert_not_called()
+
+
+def test_problem_deletion_triggers_search(watchdog, db_session, mocker):
+    """Problem-driven deletion keeps search and blocklist side effects."""
+    grab = Grab(
+        id=3,
+        release_title='Problem Movie',
+        arr_name='radarr',
+        media_id='789',
+        media_type='movie',
+        grabbed_at=time.time()
+    )
+    db_session.add(grab)
+    db_session.commit()
+
+    dl = Download(
+        hash='problem1',
+        grab_id=grab.id,
+        ignored=False,
+        import_completed_at=None
+    )
+    db_session.add(dl)
+    db_session.commit()
+
+    policy = {'delete_policy': 'calculated', 'search_on_delete': True, 'policy_blacklist': True}
+    mocker.patch('services.watchdog.get_policy_for_torrent', return_value=policy)
+    mocker.patch('services.watchdog.should_delete_torrent', return_value=True)
+    mocker.patch('services.watchdog.should_delete_after_import', return_value=False)
+    mocker.patch.object(watchdog.download_client, 'delete_torrent')
+    mocker.patch.object(watchdog.download_client, 'get_torrent_trackers', return_value=[])
+
+    mock_arr_client = mocker.Mock()
+    mock_arr_client.search_for_media.return_value = True
+    watchdog.arr_clients = {'radarr': mock_arr_client}
+
+    torrent_info = {'hash': 'problem1', 'name': 'Problem Movie', 'ratio': 0.0, 'num_seeds': 0, 'num_peers': 0}
+    watchdog._handle_existing_torrent(db_session, torrent_info)
+
+    watchdog.download_client.delete_torrent.assert_called_once()
+    db_session.refresh(dl)
+    assert dl.deleted_at is not None
+    mock_arr_client.search_for_media.assert_called_once_with('movie', 789)
