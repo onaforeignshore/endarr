@@ -440,17 +440,25 @@ export function initTorrentsForm(loadConfig, saveConfig) {
                         if (importModeEl)
                             newOverride.import_mode = importModeEl.value
                         const ignoredErrorsEl = document.getElementById('modalOverrideIgnoredErrors')
-                        if (ignoredErrorsEl)
-                            newOverride.ignored_error_messages = ignoredErrorsEl.value
-                                .split('\n').map((s) => s.trim()).filter(Boolean)
+                        if (ignoredErrorsEl) {
+                            const vals = ignoredErrorsEl.value.split('\n').map((s) => s.trim()).filter(Boolean)
+                            if (vals.length) newOverride.ignored_error_messages = vals
+                            else delete newOverride.ignored_error_messages
+                        }
 
                         const setBool = (id, key) => {
                             const el = document.getElementById(id)
-                            if (el) newOverride[key] = el.checked
+                            if (el) {
+                                if (el.checked) newOverride[key] = true
+                                else delete newOverride[key]
+                            }
                         }
                         const setNum = (id, key) => {
                             const el = document.getElementById(id)
-                            if (el && el.value !== '') newOverride[key] = parseInt(el.value, 10)
+                            if (el) {
+                                if (el.value !== '') newOverride[key] = parseInt(el.value, 10)
+                                else delete newOverride[key]
+                            }
                         }
                         setBool('modalOverrideIdleEnabled', 'idle_enabled')
                         setNum('modalOverrideIdleSeconds', 'idle_seconds')
@@ -459,7 +467,10 @@ export function initTorrentsForm(loadConfig, saveConfig) {
                         setBool('modalOverrideStalledEnabled', 'stalled_enabled')
                         setNum('modalOverrideStalledMinAge', 'stalled_min_age')
                         const sp = document.getElementById('modalOverrideStalledMinProgress')
-                        if (sp && sp.value !== '') newOverride.stalled_min_progress = parseFloat(sp.value)
+                        if (sp) {
+                            if (sp.value !== '') newOverride.stalled_min_progress = parseFloat(sp.value)
+                            else delete newOverride.stalled_min_progress
+                        }
                         setNum('modalOverrideStalledStrikeThreshold', 'stalled_strike_threshold')
                         setBool('modalOverrideSlowEnabled', 'slow_speed_enabled')
                         setNum('modalOverrideSlowKb', 'slow_speed_kb')
