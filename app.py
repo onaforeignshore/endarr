@@ -198,6 +198,7 @@ for arr in arrs_config:
             arr_client = LidarrClient(url, api_key)
         else:
             continue
+        client_id = arr["id"]
         if hasattr(arr_client, "detect_api_version"):
             try:
                 detected = arr_client.detect_api_version()
@@ -206,7 +207,6 @@ for arr in arrs_config:
             except Exception as e:  # pragma: no cover - defensive
                 logger.warning("{bold}ArrClient{reset} API version detection failed for {cyan}%s{reset}: %s",
                                arr.get("name", client_id), e)
-        client_id = arr["id"]
         app.config["ARR_CLIENTS"][client_id] = arr_client
         app.config["ARR_CLIENT_NAMES"][client_id] = arr.get("name", client_id)
         logger.info("{bold}ArrClient{reset} Initialized {cyan}%s{reset} client for {cyan}%s{reset}",
