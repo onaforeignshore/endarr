@@ -1466,8 +1466,8 @@ def api_blacklist():
     db = SessionLocal()
     try:
         query = db.query(Blacklist)
-        sort_by = request.args.get("sort_by", "")
-        sort_order = request.args.get("sort_order", "asc")
+        sort_by = request.args.get("sort_by", "blocked_at")
+        sort_order = request.args.get("sort_order", "desc")
         query = apply_sort(query, Blacklist, sort_by, sort_order)
         limit = request.args.get("limit", default=100, type=int)
         offset = request.args.get("offset", default=0, type=int)

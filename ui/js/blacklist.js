@@ -254,6 +254,7 @@ export function initBlacklistPage() {
                 render: renderActions,
             },
         ],
+        defaultSort: { field: 'blocked_at', order: 'desc' },
         pageSizeKey: 'endarr_blacklist_pageSize',
         urlSync: true,
         detailModal: {
