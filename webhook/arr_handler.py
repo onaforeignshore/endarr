@@ -4,7 +4,7 @@ import json
 import logging
 import secrets
 import time
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from config_loader import get_policy_for_torrent
 from flask import current_app, jsonify, request
@@ -71,6 +71,22 @@ def handle_arr_webhook():
 
     logger.debug("{bold}Webhook{reset} Ignored unknown webhook payload structure")
     return jsonify({"status": "ignored"}), 200
+
+
+def _resolve_arr_id(arr_client: Optional[str], arr_name: str, arrs: list) -> Optional[str]:
+    """Resolve the ARR client id for a grab.
+
+    When a single instance of the given arr type is configured, the webhook
+    may omit arr_client; fall back to that instance's id so policy overrides
+    keyed by arr_id still apply.
+    """
+    if arr_client:
+        return arr_client
+    matches = [a.get("id") for a in (arrs or [])
+               if a.get("type") == arr_name and a.get("enabled", True) and a.get("id")]
+    if len(matches) == 1:
+        return matches[0]
+    return None
 
 
 def handle_grab(data: Dict[str, Any]):
@@ -177,7 +193,7 @@ def handle_grab(data: Dict[str, Any]):
             size=size,
             raw_payload=json.dumps(data),
             client_id=client_id,     # download client ID (existing)
-            arr_id=arr_client,       # ARR client ID from query param (or None)
+            arr_id=_resolve_arr_id(arr_client, arr_name, arrs),  # ARR client ID (or first matching instance)
         )
         db.add(grab)
         db.commit()
