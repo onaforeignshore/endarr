@@ -1069,12 +1069,27 @@ def api_torrents():
         elif status == "deleted":
             query = query.filter(Download.deleted_at.isnot(None))
 
-        arr_name = request.args.get("arr_name")
-        if arr_name:
-            query = query.join(Grab, Download.grab_id == Grab.id, isouter=True).filter(Grab.arr_name == arr_name)
-
+        arr_name_filter = request.args.get("arr_name")
         sort_by = request.args.get("sort_by", "")
         sort_order = request.args.get("sort_order", "asc")
+
+        # arr_name is derived from the joined Grab, not a Download column, so
+        # it needs an explicit join + order. state is not stored at all (the
+        # API returns an empty placeholder), so sorting by it is a no-op.
+        need_grab_join = bool(arr_name_filter) or sort_by == "arr_name"
+        if need_grab_join:
+            query = query.outerjoin(Grab, Download.grab_id == Grab.id)
+        if arr_name_filter:
+            query = query.filter(Grab.arr_name == arr_name_filter)
+        if sort_by == "arr_name":
+            order = (sort_order or "").strip().lower()
+            if order == "desc":
+                query = query.order_by(Grab.arr_name.desc())
+            else:
+                query = query.order_by(Grab.arr_name.asc())
+            sort_by = ""
+        elif sort_by == "state":
+            sort_by = ""
         query = apply_sort(query, Download, sort_by, sort_order)
 
         limit = request.args.get("limit", default=100, type=int)
