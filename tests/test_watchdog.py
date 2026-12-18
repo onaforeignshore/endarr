@@ -702,6 +702,148 @@ def test_dry_run_error_state_no_delete(watchdog, db_session, mocker):
     mock_set_cat.assert_not_called()
 
 
+def test_import_mode_move_deletes_after_import(watchdog, db_session, mocker):
+    """import_mode=move deletes the torrent right after import with search/blocklist."""
+    grab = Grab(id=20, release_title='Moved Movie', arr_name='radarr', media_id='1',
+                media_type='movie', grabbed_at=time.time())
+    db_session.add(grab)
+    db_session.commit()
+    dl = Download(hash='moved1', grab_id=grab.id, ignored=False,
+                  import_completed_at=time.time(), dangerous_files=1)
+    db_session.add(dl)
+    db_session.commit()
+    policy = {'delete_policy': 'none', 'import_mode': 'move', 'policy_blacklist': True,
+              'search_on_delete': True}
+    mocker.patch('services.watchdog.get_policy_for_torrent', return_value=policy)
+    mocker.patch('services.watchdog.should_delete_torrent', return_value=False)
+    mocker.patch('services.watchdog.should_delete_after_import', return_value=False)
+    mock_delete = mocker.patch.object(watchdog.download_client, 'delete_torrent')
+    mocker.patch.object(watchdog.download_client, 'get_torrent_files', return_value=[])
+    mocker.patch.object(watchdog.download_client, 'get_torrent_trackers', return_value=[])
+    mock_arr = mocker.Mock()
+    mock_arr.search_for_media.return_value = True
+    watchdog.arr_clients = {'radarr': mock_arr}
+    torrent_info = {'hash': 'moved1', 'name': 'Moved Movie', 'ratio': 0.0,
+                    'num_seeds': 0, 'num_peers': 0, 'tags': [], 'added_on': time.time()}
+    watchdog._handle_existing_torrent(db_session, torrent_info)
+    mock_delete.assert_called_once()
+    db_session.refresh(dl)
+    assert dl.deleted_at is not None
+    mock_arr.search_for_media.assert_called_once()
+
+
+def test_import_mode_copy_no_delete_after_import(watchdog, db_session, mocker):
+    """import_mode=copy does not force deletion after import."""
+    grab = Grab(id=21, release_title='Copied Movie', arr_name='radarr', media_id='2',
+                media_type='movie', grabbed_at=time.time())
+    db_session.add(grab)
+    db_session.commit()
+    dl = Download(hash='copied1', grab_id=grab.id, ignored=False,
+                  import_completed_at=time.time(), dangerous_files=1)
+    db_session.add(dl)
+    db_session.commit()
+    policy = {'delete_policy': 'none', 'import_mode': 'copy'}
+    mocker.patch('services.watchdog.get_policy_for_torrent', return_value=policy)
+    mocker.patch('services.watchdog.should_delete_torrent', return_value=False)
+    mocker.patch('services.watchdog.should_delete_after_import', return_value=False)
+    mock_delete = mocker.patch.object(watchdog.download_client, 'delete_torrent')
+    mocker.patch.object(watchdog.download_client, 'get_torrent_files', return_value=[{'name': 'f.mkv'}])
+    mocker.patch.object(watchdog.download_client, 'get_torrent_trackers', return_value=[])
+    torrent_info = {'hash': 'copied1', 'name': 'Copied Movie', 'ratio': 0.0,
+                    'num_seeds': 0, 'num_peers': 0, 'tags': [], 'added_on': time.time()}
+    watchdog._handle_existing_torrent(db_session, torrent_info)
+    mock_delete.assert_not_called()
+    db_session.refresh(dl)
+    assert dl.deleted_at is None
+
+
+def test_import_mode_auto_files_gone_deletes(watchdog, db_session, mocker):
+    """import_mode=auto deletes when files are gone after import."""
+    grab = Grab(id=22, release_title='Auto Gone', arr_name='radarr', media_id='3',
+                media_type='movie', grabbed_at=time.time())
+    db_session.add(grab)
+    db_session.commit()
+    dl = Download(hash='autogone1', grab_id=grab.id, ignored=False,
+                  import_completed_at=time.time(), dangerous_files=1)
+    db_session.add(dl)
+    db_session.commit()
+    policy = {'delete_policy': 'none', 'import_mode': 'auto', 'policy_blacklist': False,
+              'search_on_delete': False}
+    mocker.patch('services.watchdog.get_policy_for_torrent', return_value=policy)
+    mocker.patch('services.watchdog.should_delete_torrent', return_value=False)
+    mocker.patch('services.watchdog.should_delete_after_import', return_value=False)
+    mock_delete = mocker.patch.object(watchdog.download_client, 'delete_torrent')
+    mocker.patch.object(watchdog.download_client, 'get_torrent_files', return_value=[])
+    mocker.patch.object(watchdog.download_client, 'get_torrent_trackers', return_value=[])
+    torrent_info = {'hash': 'autogone1', 'name': 'Auto Gone', 'ratio': 0.0,
+                    'num_seeds': 0, 'num_peers': 0, 'tags': [], 'added_on': time.time()}
+    watchdog._handle_existing_torrent(db_session, torrent_info)
+    mock_delete.assert_called_once()
+    db_session.refresh(dl)
+    assert dl.deleted_at is not None
+
+
+def test_import_mode_auto_files_present_no_delete(watchdog, db_session, mocker):
+    """import_mode=auto keeps the torrent when files are still present."""
+    grab = Grab(id=23, release_title='Auto Present', arr_name='radarr', media_id='4',
+                media_type='movie', grabbed_at=time.time())
+    db_session.add(grab)
+    db_session.commit()
+    dl = Download(hash='autopres1', grab_id=grab.id, ignored=False,
+                  import_completed_at=time.time(), dangerous_files=1)
+    db_session.add(dl)
+    db_session.commit()
+    policy = {'delete_policy': 'none', 'import_mode': 'auto'}
+    mocker.patch('services.watchdog.get_policy_for_torrent', return_value=policy)
+    mocker.patch('services.watchdog.should_delete_torrent', return_value=False)
+    mocker.patch('services.watchdog.should_delete_after_import', return_value=False)
+    mock_delete = mocker.patch.object(watchdog.download_client, 'delete_torrent')
+    mocker.patch.object(watchdog.download_client, 'get_torrent_files', return_value=[{'name': 'f.mkv'}])
+    mocker.patch.object(watchdog.download_client, 'get_torrent_trackers', return_value=[])
+    torrent_info = {'hash': 'autopres1', 'name': 'Auto Present', 'ratio': 0.0,
+                    'num_seeds': 0, 'num_peers': 0, 'tags': [], 'added_on': time.time()}
+    watchdog._handle_existing_torrent(db_session, torrent_info)
+    mock_delete.assert_not_called()
+    db_session.refresh(dl)
+    assert dl.deleted_at is None
+
+
+def test_import_mode_dry_run_no_delete(watchdog, db_session, mocker):
+    """import_mode=move does not delete in dry-run mode."""
+    watchdog.config['dry_run'] = True
+    grab = Grab(id=24, release_title='Dry Moved', arr_name='radarr', media_id='5',
+                media_type='movie', grabbed_at=time.time())
+    db_session.add(grab)
+    db_session.commit()
+    dl = Download(hash='drymoved1', grab_id=grab.id, ignored=False,
+                  import_completed_at=time.time(), dangerous_files=1)
+    db_session.add(dl)
+    db_session.commit()
+    policy = {'delete_policy': 'none', 'import_mode': 'move'}
+    mocker.patch('services.watchdog.get_policy_for_torrent', return_value=policy)
+    mocker.patch('services.watchdog.should_delete_torrent', return_value=False)
+    mocker.patch('services.watchdog.should_delete_after_import', return_value=False)
+    mock_delete = mocker.patch.object(watchdog.download_client, 'delete_torrent')
+    mocker.patch.object(watchdog.download_client, 'get_torrent_files', return_value=[])
+    mocker.patch.object(watchdog.download_client, 'get_torrent_trackers', return_value=[])
+    torrent_info = {'hash': 'drymoved1', 'name': 'Dry Moved', 'ratio': 0.0,
+                    'num_seeds': 0, 'num_peers': 0, 'tags': [], 'added_on': time.time()}
+    watchdog._handle_existing_torrent(db_session, torrent_info)
+    mock_delete.assert_not_called()
+    db_session.refresh(dl)
+    assert dl.deleted_at is None
+
+
+def test_import_mode_config_validation():
+    from config_validator import validate_config
+    issues = validate_config({"defaults": {"import_mode": "bogus"}},
+                             {"defaults": {"import_mode": "bogus"}})
+    assert any(i.field == "defaults.import_mode" for i in issues)
+    issues = validate_config({"defaults": {"import_mode": "auto"}},
+                             {"defaults": {"import_mode": "auto"}})
+    assert not any(i.field == "defaults.import_mode" for i in issues)
+
+
 def test_dry_run_config_validation():
     from config_validator import validate_config
     issues = validate_config({"dry_run": "yes"}, {"dry_run": "yes"})

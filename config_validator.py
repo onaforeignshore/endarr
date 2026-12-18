@@ -15,6 +15,7 @@ from urllib.parse import urlparse
 DELETE_POLICIES = {"none", "immediate", "ratio", "time", "idle", "availability", "all", "calculated"}
 STRIKE_ACTIONS = {"delete", "ignore"}
 UPGRADE_ACTIONS = {"move_category", "delete_immediate", "do_nothing"}
+IMPORT_MODES = {"copy", "move", "auto"}
 ARR_TYPES = {"radarr", "sonarr", "lidarr"}
 CLIENT_TYPES = {"qbittorrent", "transmission", "deluge", "rtorrent", "utorrent", "flood"}
 # Page size allowed range (matches DataTable input limits and column picker)
@@ -254,6 +255,8 @@ def _validate_defaults(original: dict, merged: dict, issues: List[ValidationIssu
         elif key == "upgrade_category":
             if orig.get("upgrade_action") == "move_category" and not value:
                 _add_issue(issues, field, "Required when upgrade_action is 'move_category'")
+        elif key == "import_mode":
+            _validate_enum(value, IMPORT_MODES, field, issues)
 
 
 def _validate_deletion_rules(rules: Any, field: str, issues: List[ValidationIssue]) -> None:
@@ -527,6 +530,8 @@ def _validate_arrs_overrides(original: dict, merged: dict, issues: List[Validati
                 _validate_enum(override["delete_policy"], DELETE_POLICIES, f"{field_prefix}.delete_policy", issues)
                 if override.get("delete_policy") == "calculated" and "deletion_rules" in override:
                     _validate_deletion_rules(override["deletion_rules"], f"{field_prefix}.deletion_rules", issues)
+            if section == "deletion" and "import_mode" in override:
+                _validate_enum(override["import_mode"], IMPORT_MODES, f"{field_prefix}.import_mode", issues)
 
             if section == "upgrade":
                 if "upgrade_action" in override:
@@ -572,6 +577,8 @@ def _validate_tracker_overrides(original: dict, merged: dict, issues: List[Valid
                 _validate_enum(override["delete_policy"], DELETE_POLICIES, f"{field_prefix}.delete_policy", issues)
                 if override.get("delete_policy") == "calculated" and "deletion_rules" in override:
                     _validate_deletion_rules(override["deletion_rules"], f"{field_prefix}.deletion_rules", issues)
+            if "import_mode" in override:
+                _validate_enum(override["import_mode"], IMPORT_MODES, f"{field_prefix}.import_mode", issues)
 
 
 def _validate_dry_run(original: dict, issues: List[ValidationIssue]) -> None:

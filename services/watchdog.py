@@ -863,9 +863,32 @@ class Watchdog:
 
         # Normal Deletion Policy (guards for min_seeders/upload_amount_bytes are
         # handled inside the policy engine as deletion vetoes)
+        import_mode = policy.get("import_mode", "auto")
+
+        # Detect whether *Arr moved the files (import_mode=auto): if the import
+        # completed but the torrent's files are gone from the client, treat it
+        # as a move and delete immediately (with search/blocklist side effects).
+        moved_files_gone = False
+        if import_mode == "auto" and download.import_completed_at:
+            try:
+                files = self.download_client.get_torrent_files(torrent_hash)
+            except Exception:
+                files = []
+            moved_files_gone = isinstance(files, list) and len(files) == 0
+
+        delete_after_move = (
+            bool(download.import_completed_at)
+            and not protected
+            and (
+                import_mode == "move"
+                or (import_mode == "auto" and moved_files_gone)
+            )
+        )
+
         delete_after_import = (
             should_delete_after_import(policy, bool(download.import_completed_at))
             and not protected
+            and not delete_after_move
         )
         should_delete = should_delete_torrent(
             torrent_info, policy, protected, download.availability_zero_since,
@@ -881,7 +904,19 @@ class Watchdog:
             protected
         )
 
-        if delete_after_import:
+        if delete_after_move:
+            if self._dry_run(name, "import_moved"):
+                db.commit()
+                return
+            self.download_client.delete_torrent(torrent_hash, delete_files=True)
+            download.deleted_at = time.time()
+            download.delete_reason = "policy_met"
+            if policy.get("policy_blacklist", False):
+                self._blacklist_torrent(db, download, torrent_info, reason="policy_deletion")
+            self._trigger_search(db, download, torrent_info, "policy_met")
+            db.commit()
+            self.logger.info("{bold}Watchdog{reset} Deleted torrent {cyan}%s{reset} after import (files moved)", name)
+        elif delete_after_import:
             if self._dry_run(name, "delete_after_import"):
                 db.commit()
                 return

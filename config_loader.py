@@ -36,6 +36,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "upgrade_action": "move_category",
         "upgrade_category": "upgraded",
         "unmonitor_on_import": False,
+        "import_mode": "auto",  # copy | move | auto
     },
     "arrs": [],
     "categories": {},

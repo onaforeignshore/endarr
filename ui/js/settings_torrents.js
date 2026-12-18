@@ -31,6 +31,7 @@ export function initTorrentsForm(loadConfig, saveConfig) {
     const successIdleSeconds = document.getElementById('successIdleSeconds')
     const successAvailabilitySeconds = document.getElementById('successAvailabilitySeconds')
     const unmonitorOnImport = document.getElementById('unmonitorOnImport')
+    const importMode = document.getElementById('importMode')
     const uploadAmountInput = document.getElementById('uploadAmount')
     const minSeedersInput = document.getElementById('minSeeders')
     const enableIdle = document.getElementById('enableIdle')
@@ -286,6 +287,14 @@ export function initTorrentsForm(loadConfig, saveConfig) {
                 <input type="checkbox" id="modalOverrideUnmonitorOnImport" ${override?.unmonitor_on_import ? 'checked' : ''}>
                 <label for="modalOverrideUnmonitorOnImport">Unmonitor on import</label>
             </div>
+            <div class="form-row" style="margin-top: 12px;">
+                <label for="modalOverrideImportMode">Import mode</label>
+                <select id="modalOverrideImportMode">
+                    <option value="auto" ${override?.import_mode === 'auto' || !override?.import_mode ? 'selected' : ''}>Auto (detect)</option>
+                    <option value="copy" ${override?.import_mode === 'copy' ? 'selected' : ''}>Copy</option>
+                    <option value="move" ${override?.import_mode === 'move' ? 'selected' : ''}>Move</option>
+                </select>
+            </div>
             ${advancedFieldsHtml}
         `
 
@@ -383,6 +392,9 @@ export function initTorrentsForm(loadConfig, saveConfig) {
                         const unmonitorEl = document.getElementById('modalOverrideUnmonitorOnImport')
                         if (unmonitorEl)
                             newOverride.unmonitor_on_import = unmonitorEl.checked
+                        const importModeEl = document.getElementById('modalOverrideImportMode')
+                        if (importModeEl)
+                            newOverride.import_mode = importModeEl.value
                         if (isEdit) arrOverrides[editingIndex] = newOverride
                         else arrOverrides.push(newOverride)
                         const config = await loadConfig()
@@ -445,6 +457,7 @@ export function initTorrentsForm(loadConfig, saveConfig) {
         successIdleSeconds.value = defaults.idle_seconds || 3600
         successAvailabilitySeconds.value = defaults.no_availability_seconds || 7200
         if (unmonitorOnImport) unmonitorOnImport.checked = defaults.unmonitor_on_import || false
+        if (importMode) importMode.value = defaults.import_mode || 'auto'
         policyModeSelect.value = defaults.delete_policy || 'none'
         uploadAmountInput.value = defaults.upload_amount_bytes || 0
         minSeedersInput.value = defaults.min_seeders || 0
@@ -505,6 +518,7 @@ export function initTorrentsForm(loadConfig, saveConfig) {
             idle_seconds: parseInt(successIdleSeconds.value, 10) || 3600,
             no_availability_seconds: parseInt(successAvailabilitySeconds.value, 10) || 7200,
             unmonitor_on_import: unmonitorOnImport ? unmonitorOnImport.checked : false,
+            import_mode: importMode ? importMode.value : 'auto',
             deletion_rules:
                 policyModeSelect.value === 'calculated'
                     ? {
