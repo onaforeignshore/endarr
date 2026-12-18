@@ -615,13 +615,13 @@ class Watchdog:
                 download = Download(
                     hash=torrent_hash,
                     name=name,
-                    grab_id=None,
+                    grab_id=grab.id,
                     client_id=self.client_id,
                     added_to_client_at=added_on,
                     save_path=save_path,
                     total_size=total_size,
                     category=category,
-                    ignored=True,
+                    ignored=False,
                     import_completed_at=None,
                 )
                 db.add(download)
