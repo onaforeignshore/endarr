@@ -1074,9 +1074,16 @@ def api_torrents():
         total = query.count()
         items = query.offset(offset).limit(limit).all()
 
+        # Batch-fetch the grabs for this page instead of one query per row.
+        grab_ids = [d.grab_id for d in items if d.grab_id]
+        grabs_by_id = {}
+        if grab_ids:
+            for g in db.query(Grab).filter(Grab.id.in_(grab_ids)).all():
+                grabs_by_id[g.id] = g
+
         result = []
         for d in items:
-            grab = db.query(Grab).filter(Grab.id == d.grab_id).first()
+            grab = grabs_by_id.get(d.grab_id)
             result.append({
                 "hash": d.hash,
                 "name": d.name or (grab.release_title if grab else None) or d.hash,
