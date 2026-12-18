@@ -355,6 +355,25 @@ def test_problem_deletion_triggers_search(watchdog, db_session, mocker):
     mock_arr_client.search_for_media.assert_called_once_with('movie', 789)
 
 
+def test_dry_run_malicious_redeleted_no_delete(watchdog, db_session, mocker):
+    """In dry-run, a previously-flagged malicious torrent is not re-deleted."""
+    watchdog.config["dry_run"] = True
+    mock_delete = mocker.patch.object(watchdog.download_client, 'delete_torrent')
+    dl = Download(hash='mal_dry2', dangerous_files=2, deleted_at=time.time() - 100,
+                  ignored=False, delete_reason=None)
+    db_session.add(dl)
+    db_session.commit()
+    torrent_info = {
+        'hash': 'mal_dry2',
+        'name': 'Malicious Torrent',
+        'added_on': time.time(),
+    }
+    watchdog._handle_existing_torrent(db_session, torrent_info)
+    mock_delete.assert_not_called()
+    db_session.refresh(dl)
+    assert dl.delete_reason is None
+
+
 def test_malicious_torrent_redeleted_on_reappear(watchdog, db_session, mocker):
     """A torrent flagged as malicious must be re-deleted, not resurrected."""
     mock_delete = mocker.patch.object(watchdog.download_client, 'delete_torrent')

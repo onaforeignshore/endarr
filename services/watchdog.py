@@ -575,6 +575,8 @@ class Watchdog:
         # it reappears in the client (or was resurrected by an earlier cycle)
         # re-delete it instead of treating it as healthy.
         if download.dangerous_files == 2:
+            if self._dry_run(name, "malicious"):
+                return
             try:
                 self.download_client.delete_torrent(torrent_hash, delete_files=True)
             except Exception as e:
