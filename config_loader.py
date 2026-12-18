@@ -238,6 +238,10 @@ def _deep_merge(base: Dict[str, Any], updates: Dict[str, Any]) -> None:
         updates: Source dictionary.
     """
     for key, value in updates.items():
+        if value is None:
+            # Explicit None removes the key so stale settings don't linger
+            base.pop(key, None)
+            continue
         if key in base and isinstance(base[key], dict) and isinstance(value, dict):
             _deep_merge(base[key], value)
         else:
