@@ -2,6 +2,7 @@
 
 ### Fixed
 
+- **handle_grab resolves the ARR client by id** – the blacklist branch looked up the ARR client by the lowercase type name (e.g. "radarr"), but ARR_CLIENTS is keyed by arr id, so reject_release was never called in real setups and blacklisted grabs were not blocklisted. It now resolves the client instance by arr id like handle_download.
 - **Health checker logs failures** – the background health checker discarded the exception when a download or ARR client check failed; it now logs the cause at warning level.
 - **`_find_queue_record` includes unknown queue items** – the queue scan omitted the app-specific `includeUnknown*Items` parameter, so unmatched (unknown) items — the common case when blocklisting a rejected release — were filtered out and blocklisting silently failed.
 - **`apply_sort` validates inputs** – unknown sort columns and invalid sort orders are now warned about and normalized instead of being silently ignored.
