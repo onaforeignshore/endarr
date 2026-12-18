@@ -539,6 +539,41 @@ def _validate_arrs_overrides(original: dict, merged: dict, issues: List[Validati
 # Main Validation Function
 # ============================================================================
 
+def _validate_tracker_overrides(original: dict, merged: dict, issues: List[ValidationIssue]) -> None:
+    """Validate tracker_overrides section."""
+    if "tracker_overrides" not in original:
+        return
+    overrides = original["tracker_overrides"]
+    if not isinstance(overrides, dict):
+        _add_issue(issues, "tracker_overrides", "Must be a dictionary")
+        return
+
+    for section in ("deletion",):
+        if section not in overrides:
+            continue
+        section_list = overrides[section]
+        if not isinstance(section_list, list):
+            _add_issue(issues, f"tracker_overrides.{section}", "Must be a list")
+            continue
+
+        for i, override in enumerate(section_list):
+            if not isinstance(override, dict):
+                _add_issue(issues, f"tracker_overrides.{section}[{i}]", "Must be a dictionary")
+                continue
+            field_prefix = f"tracker_overrides.{section}[{i}]"
+
+            if "tracker_domain" not in override or not override.get("tracker_domain"):
+                _add_issue(issues, f"{field_prefix}.tracker_domain", "Required field 'tracker_domain' is missing")
+
+            if "enabled" in override and not isinstance(override["enabled"], bool):
+                _add_issue(issues, f"{field_prefix}.enabled", f"Must be a boolean (found {override['enabled']})")
+
+            if "delete_policy" in override:
+                _validate_enum(override["delete_policy"], DELETE_POLICIES, f"{field_prefix}.delete_policy", issues)
+                if override.get("delete_policy") == "calculated" and "deletion_rules" in override:
+                    _validate_deletion_rules(override["deletion_rules"], f"{field_prefix}.deletion_rules", issues)
+
+
 def validate_config(original: Dict[str, Any], merged: Dict[str, Any]) -> List[ValidationIssue]:
     """Validate user-provided configuration values.
 
@@ -568,6 +603,7 @@ def validate_config(original: Dict[str, Any], merged: Dict[str, Any]) -> List[Va
     _validate_ui_preferences(original, merged, issues)
     _validate_pending_cleanup(original, merged, issues)
     _validate_arrs_overrides(original, merged, issues)
+    _validate_tracker_overrides(original, merged, issues)
 
     return issues
 

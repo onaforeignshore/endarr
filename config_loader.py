@@ -249,13 +249,37 @@ def _deep_merge(base: Dict[str, Any], updates: Dict[str, Any]) -> None:
             base[key] = value
 
 
-def get_policy_for_torrent(config: Dict[str, Any], arr_id: Optional[str], category: str) -> Dict[str, Any]:
+def _tracker_domain_matches(pattern: str, domain: str) -> bool:
+    """Match a tracker domain against a (possibly wildcard) pattern.
+
+    Mirrors the protection tracker-domain matching: a leading ``*.`` matches
+    the bare domain and any subdomain.
+    """
+    if not pattern or not domain:
+        return False
+    if pattern.startswith("*."):
+        suffix = pattern[2:]
+        return domain == suffix or domain.endswith("." + suffix)
+    return domain == pattern
+
+
+def get_policy_for_torrent(
+    config: Dict[str, Any],
+    arr_id: Optional[str],
+    category: str,
+    tracker_domain: Optional[str] = None,
+) -> Dict[str, Any]:
     """Get the effective deletion policy for a torrent.
+
+    Resolution order (each layer deep-merges over the previous):
+    defaults -> per-ARR override -> per-tracker override -> per-category override.
 
     Args:
         config: Full configuration dictionary.
         arr_id: ID of the ARR client (can be None).
         category: Torrent category.
+        tracker_domain: Tracker domain for the torrent (optional). When given,
+            a matching ``tracker_overrides.deletion`` entry is applied.
 
     Returns:
         Policy dictionary with all applicable overrides.
@@ -266,6 +290,15 @@ def get_policy_for_torrent(config: Dict[str, Any], arr_id: Optional[str], catego
         if ov.get("arr_id") == arr_id and ov.get("enabled", True):
             _deep_merge(policy, ov)
             break
+
+    tracker_overrides = config.get("tracker_overrides", {}).get("deletion", [])
+    for ov in tracker_overrides:
+        if not ov.get("enabled", True):
+            continue
+        if _tracker_domain_matches(ov.get("tracker_domain", ""), tracker_domain or ""):
+            _deep_merge(policy, ov)
+            break
+
     cat_overrides = config["categories"].get(category, {})
     _deep_merge(policy, cat_overrides)
     return policy

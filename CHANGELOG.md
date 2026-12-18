@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- **Per-tracker seeding rules** – `tracker_overrides.deletion` applies a different deletion policy per tracker domain (wildcard supported), resolved after per-ARR and before per-category overrides. Useful for hit-and-run floors: put `ratio`/`time` conditions in a policy's `guards` list to block deletion until the torrent has seeded enough (e.g. ratio >= 1.0 or 1 day). Wired into the watchdog policy resolution using the torrent's tracker domain.
+
 ### Fixed
 
 - **apply_sort supports joined-model columns** – apply_sort now accepts an extra_columns mapping, so columns coming from joined models (like arr_name on torrents) sort instead of being silently dropped. Unknown columns still warn.

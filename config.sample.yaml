@@ -124,6 +124,26 @@ protection:
   categories: ["upgraded"]
   tracker_domains: ["*.private-tracker.org"]
 
+# ── Per-tracker seeding rules ────────────────
+# Apply different deletion policies per tracker domain (wildcard supported).
+# Hit-and-run guards: put ratio/time conditions in the "guards" list to block
+# deletion until the torrent has seeded enough (e.g. ratio >= 1.0 or 1 day).
+# tracker_overrides:
+#   deletion:
+#     - tracker_domain: "*.what.cd"
+#       enabled: true
+#       delete_policy: "calculated"
+#       deletion_rules:
+#         operator: "all"
+#         conditions:
+#           - type: "ratio"
+#             threshold: 2.0
+#         guards:
+#           - type: "ratio"
+#             threshold: 1.0
+#           - type: "time"
+#             threshold: 86400
+
 # ── Dangerous Extensions ────────────────────
 # Files with these extensions will be blocked and the torrent deleted.
 dangerous_extensions:

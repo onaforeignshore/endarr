@@ -761,7 +761,7 @@ class Watchdog:
 
         is_stalled = stalled_enabled and (state in STALL_STATES and progress < stall_progress_threshold and age > stall_min_age)
 
-        policy = get_policy_for_torrent(self.config, arr_id, download.category)
+        policy = get_policy_for_torrent(self.config, arr_id, download.category, tracker_domain)
         strike_threshold = policy.get("strike_threshold", 3)
         strike_action = policy.get("strike_action", "delete")
         strike_blacklist = policy.get("strike_blacklist", False)
