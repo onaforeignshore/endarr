@@ -209,9 +209,16 @@ class ArrClient:
                 release_title, download_id,
             )
             return False
+        if self._api_version == "/api/v5":
+            params = {
+                "removalMethod": "RemoveFromClient",
+                "blocklistMethod": "BlocklistOnly",
+            }
+        else:
+            params = {"blocklist": "true", "skipRedownload": "true"}
         ok = self.delete(
             f"/queue/{record['id']}",
-            params={"blocklist": "true", "skipRedownload": "true"},
+            params=params,
         )
         if ok:
             logger.info(
@@ -281,31 +288,76 @@ class ArrClient:
 
 
 class SonarrClient(ArrClient):
-    """Sonarr API client (v3)."""
+    """Sonarr API client (v3 by default; v5 on request)."""
 
     queue_include_unknown_param = "includeUnknownSeriesItems"
 
-    def __init__(self, base_url: str, api_key: str, timeout: int = 30) -> None:
+    def __init__(self, base_url: str, api_key: str, timeout: int = 30, api_version: Optional[str] = None) -> None:
         """Initialise Sonarr client.
 
         Args:
             base_url: Base URL of Sonarr.
             api_key: API key.
             timeout: Request timeout.
+            api_version: "v3" or "v5". None (default) keeps v3.
         """
         super().__init__(base_url.rstrip('/'), api_key, timeout)
+        self._api_version = "/api/v5" if api_version == "v5" else "/api/v3"
+
+    def detect_api_version(self) -> str:
+        """Detect the Sonarr API version from /system/status.
+
+        Returns:
+            "v5" or "v3".
+        """
+        prev = self._api_version
+        self._api_version = ""
+        status = self.get("/system/status")
+        self._api_version = prev
+        version = (status or {}).get("version", "")
+        major = 0
+        try:
+            major = int(str(version).split(".")[0])
+        except (ValueError, IndexError):
+            major = 0
+        if major >= 5:
+            self._api_version = "/api/v5"
+            return "v5"
         self._api_version = "/api/v3"
+        return "v3"
 
 
 class RadarrClient(ArrClient):
-    """Radarr API client (v3)."""
+    """Radarr API client (v3 by default; v5 on request)."""
 
     queue_include_unknown_param = "includeUnknownMovieItems"
 
-    def __init__(self, base_url: str, api_key: str, timeout: int = 30) -> None:
+    def __init__(self, base_url: str, api_key: str, timeout: int = 30, api_version: Optional[str] = None) -> None:
         """Initialise Radarr client."""
         super().__init__(base_url.rstrip('/'), api_key, timeout)
+        self._api_version = "/api/v5" if api_version == "v5" else "/api/v3"
+
+    def detect_api_version(self) -> str:
+        """Detect the Radarr API version from /system/status.
+
+        Returns:
+            "v5" or "v3".
+        """
+        prev = self._api_version
+        self._api_version = ""
+        status = self.get("/system/status")
+        self._api_version = prev
+        version = (status or {}).get("version", "")
+        major = 0
+        try:
+            major = int(str(version).split(".")[0])
+        except (ValueError, IndexError):
+            major = 0
+        if major >= 5:
+            self._api_version = "/api/v5"
+            return "v5"
         self._api_version = "/api/v3"
+        return "v3"
 
 
 class LidarrClient(ArrClient):

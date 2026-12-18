@@ -63,6 +63,22 @@ def test_reject_release_never_touches_release_push(sonarr, mocker):
         assert '/release/push' not in str(call)
 
 
+def test_reject_release_v5_uses_v5_params(mocker):
+    client = SonarrClient('http://sonarr:8989', 'key', api_version='v5')
+    mocker.patch.object(client.session, 'request')
+    mocker.patch.object(client.session, 'delete')
+    client.session.request.return_value = make_response(mocker, {
+        'records': [{'id': 7, 'downloadId': 'XYZ'}],
+    })
+    ok = client.reject_release('Some.Release', download_id='xyz')
+    assert ok is True
+    client.session.delete.assert_called_once_with(
+        'http://sonarr:8989/api/v5/queue/7',
+        params={'removalMethod': 'RemoveFromClient', 'blocklistMethod': 'BlocklistOnly'},
+        timeout=30,
+    )
+
+
 @pytest.mark.parametrize('client_cls, param', [
     (SonarrClient, 'includeUnknownSeriesItems'),
     (RadarrClient, 'includeUnknownMovieItems'),
