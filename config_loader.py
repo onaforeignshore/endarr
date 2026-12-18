@@ -50,6 +50,14 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "watchdog": {
         "interval_seconds": 900,
     },
+    "retry": {
+        "arr_retries": 3,
+        "arr_base_delay": 0.5,
+        "arr_factor": 2.0,
+        "watchdog_retries": 2,
+        "watchdog_base_delay": 1.0,
+        "watchdog_factor": 2.0,
+    },
     "problematic_torrents": {
         "idle_enabled": False,
         "idle_seconds": 3600,

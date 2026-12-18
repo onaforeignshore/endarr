@@ -15,17 +15,25 @@ logger = logging.getLogger(__name__)
 class ArrClient:
     """Base client for *Arr APIs (Sonarr, Radarr, Lidarr)."""
 
-    def __init__(self, base_url: str, api_key: str, timeout: int = 30) -> None:
+    def __init__(self, base_url: str, api_key: str, timeout: int = 30,
+                 retry_retries: int = 3, retry_base_delay: float = 0.5,
+                 retry_factor: float = 2.0) -> None:
         """Initialise the ARR client.
 
         Args:
             base_url: Root URL of the *Arr service (e.g., "http://sonarr:8989").
             api_key: API key from the *Arr settings.
             timeout: Request timeout in seconds.
+            retry_retries: Number of retry attempts for ArrClient requests.
+            retry_base_delay: Base delay in seconds for ArrClient retries.
+            retry_factor: Backoff factor for ArrClient retries.
         """
         self.base_url = base_url.rstrip('/')
         self.api_key = api_key
         self.timeout = timeout
+        self.retry_retries = retry_retries
+        self.retry_base_delay = retry_base_delay
+        self.retry_factor = retry_factor
         self.session = self._create_session()
 
     def _create_session(self) -> requests.Session:
@@ -36,7 +44,8 @@ class ArrClient:
         """
         session = requests.Session()
         session.headers.update({"X-Api-Key": self.api_key})
-        retries = Retry(total=3, backoff_factor=0.5, status_forcelist=[500, 502, 503, 504])
+        retries = Retry(total=self.retry_retries, backoff_factor=self.retry_base_delay,
+                        status_forcelist=[500, 502, 503, 504])
         session.mount('http://', HTTPAdapter(max_retries=retries))
         session.mount('https://', HTTPAdapter(max_retries=retries))
         return session
@@ -74,7 +83,8 @@ class ArrClient:
 
         try:
             resp = retry_call(
-                _do, retries=3, base_delay=0.5, factor=2.0,
+                _do, retries=self.retry_retries, base_delay=self.retry_base_delay,
+                factor=self.retry_factor,
                 exceptions=(requests.exceptions.RequestException,),
                 logger=logger,
             )
@@ -140,7 +150,8 @@ class ArrClient:
 
         try:
             return retry_call(
-                _do, retries=3, base_delay=0.5, factor=2.0,
+                _do, retries=self.retry_retries, base_delay=self.retry_base_delay,
+                factor=self.retry_factor,
                 exceptions=(requests.exceptions.RequestException,),
                 logger=logger,
             )

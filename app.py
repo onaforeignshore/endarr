@@ -201,12 +201,22 @@ for arr in arrs_config:
     url = arr.get("url")
     api_key = arr.get("api_key")
     if url and api_key:
+        _retry = config.get("retry", {}) or {}
         if arr_type == "sonarr":
-            arr_client = SonarrClient(url, api_key)
+            arr_client = SonarrClient(url, api_key,
+                                     retry_retries=_retry.get("arr_retries", 3),
+                                     retry_base_delay=_retry.get("arr_base_delay", 0.5),
+                                     retry_factor=_retry.get("arr_factor", 2.0))
         elif arr_type == "radarr":
-            arr_client = RadarrClient(url, api_key)
+            arr_client = RadarrClient(url, api_key,
+                                     retry_retries=_retry.get("arr_retries", 3),
+                                     retry_base_delay=_retry.get("arr_base_delay", 0.5),
+                                     retry_factor=_retry.get("arr_factor", 2.0))
         elif arr_type == "lidarr":
-            arr_client = LidarrClient(url, api_key)
+            arr_client = LidarrClient(url, api_key,
+                                     retry_retries=_retry.get("arr_retries", 3),
+                                     retry_base_delay=_retry.get("arr_base_delay", 0.5),
+                                     retry_factor=_retry.get("arr_factor", 2.0))
         else:
             continue
         client_id = arr["id"]

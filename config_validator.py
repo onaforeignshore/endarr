@@ -472,6 +472,28 @@ def _validate_watchdog(original: dict, merged: dict, issues: List[ValidationIssu
             _add_issue(issues, "watchdog.interval_seconds", f"Must be >= 60 (found {val})")
 
 
+def _validate_retry(original: dict, merged: dict, issues: List[ValidationIssue]) -> None:
+    """Validate retry section."""
+    if "retry" not in original:
+        return
+    retry = original["retry"]
+    if not isinstance(retry, dict):
+        _add_issue(issues, "retry", "Must be a dictionary")
+        return
+    int_keys = ("arr_retries", "watchdog_retries")
+    for key in int_keys:
+        if key in retry:
+            val = retry[key]
+            if not isinstance(val, int) or val < 0:
+                _add_issue(issues, f"retry.{key}", f"Must be a non-negative integer (found {val})")
+    float_keys = ("arr_base_delay", "arr_factor", "watchdog_base_delay", "watchdog_factor")
+    for key in float_keys:
+        if key in retry:
+            val = retry[key]
+            if not isinstance(val, (int, float)) or val < 0:
+                _add_issue(issues, f"retry.{key}", f"Must be a non-negative number (found {val})")
+
+
 def _validate_ui_preferences(original: dict, merged: dict, issues: List[ValidationIssue]) -> None:
     """Validate ui_preferences section."""
     if "ui_preferences" not in original:
@@ -669,6 +691,7 @@ def validate_config(original: Dict[str, Any], merged: Dict[str, Any]) -> List[Va
     _validate_problematic(original, merged, issues)
     _validate_general_cleanup(original, merged, issues)
     _validate_watchdog(original, merged, issues)
+    _validate_retry(original, merged, issues)
     _validate_ui_preferences(original, merged, issues)
     _validate_pending_cleanup(original, merged, issues)
     _validate_arrs_overrides(original, merged, issues)

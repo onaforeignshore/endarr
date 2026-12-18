@@ -151,9 +151,12 @@ class Watchdog:
         # Connectivity guard: skip the cycle if the download client is unreachable.
         # Transient blips are retried before giving up.
         try:
+            _retry = self.config.get("retry", {}) or {}
             torrents = retry_call(
                 self.download_client.get_torrents,
-                retries=2, base_delay=1.0, factor=2.0,
+                retries=_retry.get("watchdog_retries", 2),
+                base_delay=_retry.get("watchdog_base_delay", 1.0),
+                factor=_retry.get("watchdog_factor", 2.0),
                 exceptions=(Exception,), retryable=lambda e: True,
                 sleep=time.sleep,
             )
