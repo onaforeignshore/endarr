@@ -353,3 +353,23 @@ def test_problem_deletion_triggers_search(watchdog, db_session, mocker):
     db_session.refresh(dl)
     assert dl.deleted_at is not None
     mock_arr_client.search_for_media.assert_called_once_with('movie', 789)
+
+
+def test_malicious_torrent_redeleted_on_reappear(watchdog, db_session, mocker):
+    """A torrent flagged as malicious must be re-deleted, not resurrected."""
+    mock_delete = mocker.patch.object(watchdog.download_client, 'delete_torrent')
+    dl = Download(hash='mal1', dangerous_files=2, deleted_at=time.time() - 100, ignored=False)
+    db_session.add(dl)
+    db_session.commit()
+
+    torrent_info = {
+        'hash': 'mal1',
+        'name': 'Malicious Torrent',
+        'added_on': time.time(),
+    }
+    watchdog._handle_existing_torrent(db_session, torrent_info)
+
+    db_session.refresh(dl)
+    assert dl.deleted_at is not None
+    assert dl.delete_reason == 'malicious'
+    mock_delete.assert_called_once()

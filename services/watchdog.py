@@ -434,14 +434,13 @@ class Watchdog:
         # it reappears in the client (or was resurrected by an earlier cycle)
         # re-delete it instead of treating it as healthy.
         if download.dangerous_files == 2:
-            if not download.deleted_at:
-                try:
-                    self.download_client.delete_torrent(torrent_hash, delete_files=True)
-                except Exception as e:
-                    self.logger.debug(
-                        "{bold}Watchdog{reset} Could not re-delete malicious torrent {cyan}%s{reset}: %s",
-                        name, e,
-                    )
+            try:
+                self.download_client.delete_torrent(torrent_hash, delete_files=True)
+            except Exception as e:
+                self.logger.debug(
+                    "{bold}Watchdog{reset} Could not re-delete malicious torrent {cyan}%s{reset}: %s",
+                    name, e,
+                )
             download.deleted_at = time.time()
             download.delete_reason = "malicious"
             db.commit()
