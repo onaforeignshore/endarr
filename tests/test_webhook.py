@@ -238,3 +238,122 @@ def test_duplicate_grab_within_60_seconds_ignored(api_client, db_session):
 
     # Only one grab record in DB
     assert db_session.query(Grab).count() == 1
+def test_download_unmonitor_radarr_called_when_flag_set(client, db_session, mocker):
+    dl = Download(hash="radarr_um", grab_id=None, ignored=False)
+    db_session.add(dl)
+    db_session.commit()
+    mock_arr = mocker.Mock()
+    mock_arr.unmonitor_media.return_value = True
+    client.application.config["ENDARR_CONFIG"] = {
+        "webhook_key": "testkey",
+        "defaults": {"unmonitor_on_import": True},
+        "arrs": [{"id": "radarr_1", "type": "radarr", "enabled": True}],
+        "categories": {},
+        "arrs_overrides": {"deletion": []},
+    }
+    client.application.config["ARR_CLIENTS"] = {"radarr_1": mock_arr}
+    payload = {"eventType": "Download", "downloadId": "radarr_um", "movie": {"id": 5}, "isUpgrade": False}
+    resp = client.post("/arr?apikey=testkey", json=payload)
+    assert resp.status_code == 200
+    mock_arr.unmonitor_media.assert_called_once_with("movie", 5)
+
+
+def test_download_unmonitor_radarr_not_called_when_flag_unset(client, db_session, mocker):
+    dl = Download(hash="radarr_um2", grab_id=None, ignored=False)
+    db_session.add(dl)
+    db_session.commit()
+    mock_arr = mocker.Mock()
+    client.application.config["ENDARR_CONFIG"] = {
+        "webhook_key": "testkey",
+        "defaults": {"unmonitor_on_import": False},
+        "arrs": [{"id": "radarr_1", "type": "radarr", "enabled": True}],
+        "categories": {},
+        "arrs_overrides": {"deletion": []},
+    }
+    client.application.config["ARR_CLIENTS"] = {"radarr_1": mock_arr}
+    payload = {"eventType": "Download", "downloadId": "radarr_um2", "movie": {"id": 5}, "isUpgrade": False}
+    resp = client.post("/arr?apikey=testkey", json=payload)
+    assert resp.status_code == 200
+    mock_arr.unmonitor_media.assert_not_called()
+
+
+def test_download_unmonitor_sonarr_called_when_flag_set(client, db_session, mocker):
+    dl = Download(hash="sonarr_um", grab_id=None, ignored=False)
+    db_session.add(dl)
+    db_session.commit()
+    mock_arr = mocker.Mock()
+    mock_arr.unmonitor_media.return_value = True
+    client.application.config["ENDARR_CONFIG"] = {
+        "webhook_key": "testkey",
+        "defaults": {"unmonitor_on_import": True},
+        "arrs": [{"id": "sonarr_1", "type": "sonarr", "enabled": True}],
+        "categories": {},
+        "arrs_overrides": {"deletion": []},
+    }
+    client.application.config["ARR_CLIENTS"] = {"sonarr_1": mock_arr}
+    payload = {"eventType": "Download", "downloadId": "sonarr_um", "series": {"id": 7},
+               "episodes": [{"id": 10}, {"id": 11}], "isUpgrade": False}
+    resp = client.post("/arr?apikey=testkey", json=payload)
+    assert resp.status_code == 200
+    mock_arr.unmonitor_media.assert_called_once_with("episode", [10, 11])
+
+
+def test_download_unmonitor_sonarr_not_called_when_flag_unset(client, db_session, mocker):
+    dl = Download(hash="sonarr_um2", grab_id=None, ignored=False)
+    db_session.add(dl)
+    db_session.commit()
+    mock_arr = mocker.Mock()
+    client.application.config["ENDARR_CONFIG"] = {
+        "webhook_key": "testkey",
+        "defaults": {"unmonitor_on_import": False},
+        "arrs": [{"id": "sonarr_1", "type": "sonarr", "enabled": True}],
+        "categories": {},
+        "arrs_overrides": {"deletion": []},
+    }
+    client.application.config["ARR_CLIENTS"] = {"sonarr_1": mock_arr}
+    payload = {"eventType": "Download", "downloadId": "sonarr_um2", "series": {"id": 7},
+               "episodes": [{"id": 10}], "isUpgrade": False}
+    resp = client.post("/arr?apikey=testkey", json=payload)
+    assert resp.status_code == 200
+    mock_arr.unmonitor_media.assert_not_called()
+
+
+def test_download_unmonitor_lidarr_called_when_flag_set(client, db_session, mocker):
+    dl = Download(hash="lidarr_um", grab_id=None, ignored=False)
+    db_session.add(dl)
+    db_session.commit()
+    mock_arr = mocker.Mock()
+    mock_arr.unmonitor_media.return_value = True
+    client.application.config["ENDARR_CONFIG"] = {
+        "webhook_key": "testkey",
+        "defaults": {"unmonitor_on_import": True},
+        "arrs": [{"id": "lidarr_1", "type": "lidarr", "enabled": True}],
+        "categories": {},
+        "arrs_overrides": {"deletion": []},
+    }
+    client.application.config["ARR_CLIENTS"] = {"lidarr_1": mock_arr}
+    payload = {"eventType": "Download", "downloadId": "lidarr_um", "artist": {"id": 3},
+               "album": {"id": 9}, "isUpgrade": False}
+    resp = client.post("/arr?apikey=testkey", json=payload)
+    assert resp.status_code == 200
+    mock_arr.unmonitor_media.assert_called_once_with("album", 9)
+
+
+def test_download_unmonitor_lidarr_not_called_when_flag_unset(client, db_session, mocker):
+    dl = Download(hash="lidarr_um2", grab_id=None, ignored=False)
+    db_session.add(dl)
+    db_session.commit()
+    mock_arr = mocker.Mock()
+    client.application.config["ENDARR_CONFIG"] = {
+        "webhook_key": "testkey",
+        "defaults": {"unmonitor_on_import": False},
+        "arrs": [{"id": "lidarr_1", "type": "lidarr", "enabled": True}],
+        "categories": {},
+        "arrs_overrides": {"deletion": []},
+    }
+    client.application.config["ARR_CLIENTS"] = {"lidarr_1": mock_arr}
+    payload = {"eventType": "Download", "downloadId": "lidarr_um2", "artist": {"id": 3},
+               "album": {"id": 9}, "isUpgrade": False}
+    resp = client.post("/arr?apikey=testkey", json=payload)
+    assert resp.status_code == 200
+    mock_arr.unmonitor_media.assert_not_called()
