@@ -48,15 +48,6 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "watchdog": {
         "interval_seconds": 900,
     },
-    "stalled_download_cleanup": {
-        "enabled": False,
-        "min_age_seconds": 300,
-        "min_progress": 0.05,
-        "min_speed_kb": 10,
-        "min_speed_duration": 300,
-        "action": "delete",
-        "blacklist": False,
-    },
     "problematic_torrents": {
         "idle_enabled": False,
         "idle_seconds": 3600,
@@ -129,6 +120,48 @@ def has_deprecated_fields(config: Dict[str, Any]) -> bool:
         return True
     return False
 
+def _migrate_stalled_download_cleanup(user_config: Dict[str, Any]) -> None:
+    """Migrate a legacy stalled_download_cleanup block into problematic_torrents.
+
+    Older configs carried a separate stalled_download_cleanup block. Its fields
+    now live in problematic_torrents. Values are copied only when the new field
+    is not already set, so an explicit problematic_torrents value wins.
+    The legacy block is removed from user_config.
+    """
+    old = user_config.pop("stalled_download_cleanup", None)
+    if not isinstance(old, dict):
+        return
+    prob = user_config.setdefault("problematic_torrents", {})
+    if not isinstance(prob, dict):
+        prob = {}
+        user_config["problematic_torrents"] = prob
+
+    if "enabled" in old:
+        enabled = bool(old.get("enabled", False))
+        if "slow_speed_enabled" not in prob:
+            prob["slow_speed_enabled"] = enabled
+        if "stalled_enabled" not in prob:
+            prob["stalled_enabled"] = enabled
+
+    field_map = (
+        ("min_age_seconds", "stalled_min_age"),
+        ("min_progress", "stalled_min_progress"),
+        ("min_speed_kb", "slow_speed_kb"),
+        ("min_speed_duration", "slow_speed_duration"),
+    )
+    for src, dst in field_map:
+        if src in old and dst not in prob:
+            prob[dst] = old[src]
+
+    if old.get("blacklist") and "policy_blacklist" not in prob:
+        prob["policy_blacklist"] = True
+
+    if old.get("action") == "ignore" and "slow_speed_enabled" not in prob:
+        prob["slow_speed_enabled"] = False
+
+    logger.info("Migrated legacy stalled_download_cleanup into problematic_torrents")
+
+
 def load_config(config_path: str) -> Dict[str, Any]:
     """Load configuration from YAML file and merge with defaults.
 
@@ -149,6 +182,10 @@ def load_config(config_path: str) -> Dict[str, Any]:
 
     # Keep a copy for validation
     user_config_copy = deepcopy(user_config)
+
+    # Migrate legacy stalled_download_cleanup into problematic_torrents
+    _migrate_stalled_download_cleanup(user_config)
+    _migrate_stalled_download_cleanup(user_config_copy)
 
     # Merge with defaults
     config = deepcopy(DEFAULT_CONFIG)

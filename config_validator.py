@@ -461,30 +461,6 @@ def _validate_watchdog(original: dict, merged: dict, issues: List[ValidationIssu
             _add_issue(issues, "watchdog.interval_seconds", f"Must be >= 60 (found {val})")
 
 
-def _validate_stalled_cleanup(original: dict, merged: dict, issues: List[ValidationIssue]) -> None:
-    """Validate stalled_download_cleanup section."""
-    if "stalled_download_cleanup" not in original:
-        return
-    sc = original["stalled_download_cleanup"]
-    if not isinstance(sc, dict):
-        _add_issue(issues, "stalled_download_cleanup", "Must be a dictionary")
-        return
-
-    for key, value in sc.items():
-        field = f"stalled_download_cleanup.{key}"
-        if key == "enabled" or key == "blacklist":
-            if not isinstance(value, bool):
-                _add_issue(issues, field, f"Must be a boolean (found {value})")
-        elif key == "action":
-            _validate_enum(value, CLEANUP_ACTIONS, field, issues)
-        elif key == "min_progress":
-            if not _validate_positive_float(value):
-                _add_issue(issues, field, f"Must be between 0 and 1 (found {value})")
-        elif key in ("min_age_seconds", "min_speed_kb", "min_speed_duration"):
-            if not _validate_positive_int(value):
-                _add_issue(issues, field, f"Must be a non-negative integer (found {value})")
-
-
 def _validate_ui_preferences(original: dict, merged: dict, issues: List[ValidationIssue]) -> None:
     """Validate ui_preferences section."""
     if "ui_preferences" not in original:
@@ -589,7 +565,6 @@ def validate_config(original: Dict[str, Any], merged: Dict[str, Any]) -> List[Va
     _validate_problematic(original, merged, issues)
     _validate_general_cleanup(original, merged, issues)
     _validate_watchdog(original, merged, issues)
-    _validate_stalled_cleanup(original, merged, issues)
     _validate_ui_preferences(original, merged, issues)
     _validate_pending_cleanup(original, merged, issues)
     _validate_arrs_overrides(original, merged, issues)
@@ -633,16 +608,27 @@ def normalize_config(config: Dict[str, Any]) -> None:
         if "stalled_min_progress" in prob:
             prob["stalled_min_progress"] = normalize_progress(prob["stalled_min_progress"])
 
-    # Normalize stalled download cleanup
-    if "stalled_download_cleanup" in config:
-        sc = config["stalled_download_cleanup"]
-        for key in ("min_age_seconds", "min_speed_duration"):
-            if key in sc:
-                parsed = parse_duration(sc[key])
-                if parsed is not None:
-                    sc[key] = parsed
-        if "min_progress" in sc:
-            sc["min_progress"] = normalize_progress(sc["min_progress"])
+    # Migrate legacy stalled_download_cleanup into problematic_torrents
+    old = config.pop("stalled_download_cleanup", None)
+    if isinstance(old, dict):
+        prob = config.setdefault("problematic_torrents", {})
+        if not isinstance(prob, dict):
+            prob = {}
+            config["problematic_torrents"] = prob
+        if "enabled" in old:
+            enabled = bool(old.get("enabled", False))
+            prob.setdefault("slow_speed_enabled", enabled)
+            prob.setdefault("stalled_enabled", enabled)
+        for src, dst in (("min_age_seconds", "stalled_min_age"),
+                         ("min_progress", "stalled_min_progress"),
+                         ("min_speed_kb", "slow_speed_kb"),
+                         ("min_speed_duration", "slow_speed_duration")):
+            if src in old:
+                prob.setdefault(dst, old[src])
+        if old.get("blacklist"):
+            prob.setdefault("policy_blacklist", True)
+        if old.get("action") == "ignore":
+            prob.setdefault("slow_speed_enabled", False)
 
     # Normalize watchdog
     if "watchdog" in config and "interval_seconds" in config["watchdog"]:
