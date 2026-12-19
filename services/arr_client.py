@@ -93,7 +93,11 @@ class ArrClient:
             return None
         if resp.status_code == 204:  # No content
             return None
-        return resp.json()
+        try:
+            return resp.json()
+        except (ValueError, requests.exceptions.JSONDecodeError):
+            logger.debug("{bold}ArrClient{reset} Non-JSON response from %s: %r", url, resp.text[:200])
+            return None
 
     def get(self, endpoint: str, params: Optional[Dict] = None) -> Optional[Dict[str, Any]]:
         """Perform a GET request.
@@ -408,19 +412,17 @@ class SonarrClient(ArrClient):
         Returns:
             "v5" or "v3".
         """
-        prev = self._api_version
-        self._api_version = ""
+        # Try v5 first; fall back to v3.
+        self._api_version = "/api/v5"
         status = self.get("/system/status")
-        self._api_version = prev
-        version = (status or {}).get("version", "")
-        major = 0
-        try:
-            major = int(str(version).split(".")[0])
-        except (ValueError, IndexError):
-            major = 0
-        if major >= 5:
+        if status and "version" in status:
             self._api_version = "/api/v5"
             return "v5"
+        self._api_version = "/api/v3"
+        status = self.get("/system/status")
+        if status and "version" in status:
+            self._api_version = "/api/v3"
+            return "v3"
         self._api_version = "/api/v3"
         return "v3"
 
@@ -449,19 +451,16 @@ class RadarrClient(ArrClient):
         Returns:
             "v5" or "v3".
         """
-        prev = self._api_version
-        self._api_version = ""
+        self._api_version = "/api/v5"
         status = self.get("/system/status")
-        self._api_version = prev
-        version = (status or {}).get("version", "")
-        major = 0
-        try:
-            major = int(str(version).split(".")[0])
-        except (ValueError, IndexError):
-            major = 0
-        if major >= 5:
+        if status and "version" in status:
             self._api_version = "/api/v5"
             return "v5"
+        self._api_version = "/api/v3"
+        status = self.get("/system/status")
+        if status and "version" in status:
+            self._api_version = "/api/v3"
+            return "v3"
         self._api_version = "/api/v3"
         return "v3"
 
