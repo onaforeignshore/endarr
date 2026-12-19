@@ -304,24 +304,32 @@ export function initTorrentsForm(loadConfig, saveConfig) {
                     <input type="checkbox" id="modalOverrideIdleEnabled" ${override?.idle_enabled ? 'checked' : ''}>
                     <label for="modalOverrideIdleEnabled">Idle enabled</label>
                 </div>
-                <div class="form-row"><label for="modalOverrideIdleSeconds">Idle seconds</label><input type="number" id="modalOverrideIdleSeconds" value="${override?.idle_seconds ?? ''}"></div>
+                <div class="trigger-fields" id="modalOverrideIdleSettings">
+                    <div class="form-row"><label for="modalOverrideIdleSeconds">Idle seconds</label><input type="number" id="modalOverrideIdleSeconds" value="${override?.idle_seconds ?? ''}"></div>
+                </div>
                 <div class="checkbox-row checkbox-row-spaced">
                     <input type="checkbox" id="modalOverrideAvailEnabled" ${override?.availability_enabled ? 'checked' : ''}>
                     <label for="modalOverrideAvailEnabled">Availability enabled</label>
                 </div>
-                <div class="form-row"><label for="modalOverrideAvailSeconds">Availability seconds</label><input type="number" id="modalOverrideAvailSeconds" value="${override?.availability_seconds ?? ''}"></div>
+                <div class="trigger-fields" id="modalOverrideAvailSettings">
+                    <div class="form-row"><label for="modalOverrideAvailSeconds">Availability seconds</label><input type="number" id="modalOverrideAvailSeconds" value="${override?.availability_seconds ?? ''}"></div>
+                </div>
                 <div class="checkbox-row checkbox-row-spaced">
                     <input type="checkbox" id="modalOverrideStalledEnabled" ${override?.stalled_enabled ? 'checked' : ''}>
                     <label for="modalOverrideStalledEnabled">Stalled enabled</label>
                 </div>
-                <div class="form-row"><label for="modalOverrideStalledMinAge">Stalled min age</label><input type="number" id="modalOverrideStalledMinAge" value="${override?.stalled_min_age ?? ''}"></div>
-                <div class="form-row"><label for="modalOverrideStalledMinProgress">Stalled min progress</label><input type="number" step="0.01" id="modalOverrideStalledMinProgress" value="${override?.stalled_min_progress ?? ''}"></div>
+                <div class="trigger-fields" id="modalOverrideStalledSettings">
+                    <div class="form-row"><label for="modalOverrideStalledMinAge">Stalled min age</label><input type="number" id="modalOverrideStalledMinAge" value="${override?.stalled_min_age ?? ''}"></div>
+                    <div class="form-row"><label for="modalOverrideStalledMinProgress">Stalled min progress</label><input type="number" step="0.01" id="modalOverrideStalledMinProgress" value="${override?.stalled_min_progress ?? ''}"></div>
+                </div>
                 <div class="checkbox-row checkbox-row-spaced">
                     <input type="checkbox" id="modalOverrideSlowEnabled" ${override?.slow_speed_enabled ? 'checked' : ''}>
                     <label for="modalOverrideSlowEnabled">Slow speed enabled</label>
                 </div>
-                <div class="form-row"><label for="modalOverrideSlowKb">Slow speed KB</label><input type="number" id="modalOverrideSlowKb" value="${override?.slow_speed_kb ?? ''}"></div>
-                <div class="form-row"><label for="modalOverrideSlowDuration">Slow speed duration</label><input type="number" id="modalOverrideSlowDuration" value="${override?.slow_speed_duration ?? ''}"></div>
+                <div class="trigger-fields" id="modalOverrideSlowSettings">
+                    <div class="form-row"><label for="modalOverrideSlowKb">Slow speed KB</label><input type="number" id="modalOverrideSlowKb" value="${override?.slow_speed_kb ?? ''}"></div>
+                    <div class="form-row"><label for="modalOverrideSlowDuration">Slow speed duration</label><input type="number" id="modalOverrideSlowDuration" value="${override?.slow_speed_duration ?? ''}"></div>
+                </div>
                 <div class="form-group" style="margin-top: 12px;">
                     <label for="modalOverrideIgnoredErrors">Ignored error messages (one per line)</label>
                     <textarea id="modalOverrideIgnoredErrors" rows="3" style="width:100%;">${escapeHtml((override?.ignored_error_messages || []).join('\n'))}</textarea>
@@ -497,6 +505,38 @@ export function initTorrentsForm(loadConfig, saveConfig) {
         requestAnimationFrame(() => {
             requestAnimationFrame(() => {
                 renderModalConditions()
+                const toggleModalProblematicFields = () => {
+                    const pairs = [
+                        ['modalOverrideIdleEnabled', 'modalOverrideIdleSettings'],
+                        ['modalOverrideAvailEnabled', 'modalOverrideAvailSettings'],
+                        ['modalOverrideStalledEnabled', 'modalOverrideStalledSettings'],
+                        ['modalOverrideSlowEnabled', 'modalOverrideSlowSettings'],
+                    ]
+                    pairs.forEach(([cbId, settingsId]) => {
+                        const cb = document.getElementById(cbId)
+                        const settings = document.getElementById(settingsId)
+                        if (!cb || !settings) return
+                        const inputs = settings.querySelectorAll('input')
+                        inputs.forEach((input) => {
+                            input.disabled = !cb.checked
+                            if (!cb.checked) {
+                                input.classList.remove('input-error')
+                                input.removeAttribute('aria-describedby')
+                            }
+                        })
+                        settings.style.display = cb.checked ? '' : 'none'
+                    })
+                }
+                toggleModalProblematicFields()
+                ;[
+                    'modalOverrideIdleEnabled',
+                    'modalOverrideAvailEnabled',
+                    'modalOverrideStalledEnabled',
+                    'modalOverrideSlowEnabled',
+                ].forEach((id) => {
+                    document.getElementById(id)?.addEventListener('change', toggleModalProblematicFields)
+                })
+
                 const operatorSelectModal = document.getElementById('modalOverrideOperatorSelect')
                 if (operatorSelectModal && override?.deletion_rules?.operator) {
                     operatorSelectModal.value = override.deletion_rules.operator
