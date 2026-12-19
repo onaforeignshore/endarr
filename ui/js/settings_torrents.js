@@ -269,6 +269,14 @@ export function initTorrentsForm(loadConfig, saveConfig) {
                     <option value="calculated" ${override?.delete_policy === 'calculated' ? 'selected' : ''}>Calculated</option>
                 </select>
             </div>
+            <div class="form-row" style="margin-top: 12px;">
+                <label for="modalOverrideImportMode">Import mode</label>
+                <select id="modalOverrideImportMode">
+                    <option value="auto" ${override?.import_mode === 'auto' || !override?.import_mode ? 'selected' : ''}>Auto (detect)</option>
+                    <option value="copy" ${override?.import_mode === 'copy' ? 'selected' : ''}>Copy</option>
+                    <option value="move" ${override?.import_mode === 'move' ? 'selected' : ''}>Move</option>
+                </select>
+            </div>
             <div id="modalOverrideRulesContainer" style="display: ${override?.delete_policy === 'calculated' ? 'block' : 'none'};">
                 <h3 style="margin-bottom: 12px;">Conditions</h3>
                 <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 12px;">
@@ -287,14 +295,6 @@ export function initTorrentsForm(loadConfig, saveConfig) {
             <div class="checkbox-group" style="margin-top: 12px;">
                 <input type="checkbox" id="modalOverrideUnmonitorOnImport" ${override?.unmonitor_on_import ? 'checked' : ''}>
                 <label for="modalOverrideUnmonitorOnImport">Unmonitor on import</label>
-            </div>
-            <div class="form-row" style="margin-top: 12px;">
-                <label for="modalOverrideImportMode">Import mode</label>
-                <select id="modalOverrideImportMode">
-                    <option value="auto" ${override?.import_mode === 'auto' || !override?.import_mode ? 'selected' : ''}>Auto (detect)</option>
-                    <option value="copy" ${override?.import_mode === 'copy' ? 'selected' : ''}>Copy</option>
-                    <option value="move" ${override?.import_mode === 'move' ? 'selected' : ''}>Move</option>
-                </select>
             </div>
             <details style="margin-top: 12px;">
                 <summary>Problematic torrents overrides</summary>
