@@ -135,6 +135,8 @@ export function initTorrentsForm(loadConfig, saveConfig) {
                     input.removeAttribute('aria-describedby')
                 }
             })
+            // Collapse the related settings when the trigger is disabled.
+            settings.style.display = checkbox.checked ? '' : 'none'
         }
         enableDisable(enableIdle, idleSettings)
         enableDisable(enableAvailability, availabilitySettings)
