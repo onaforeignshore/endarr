@@ -375,6 +375,7 @@ export function initTorrentsForm(loadConfig, saveConfig) {
 
         openModal({
             title: isEdit ? 'Edit ARR Override' : 'Add ARR Override',
+            width: '720px',
             bodyHtml,
             leftButtons: isEdit
                 ? [

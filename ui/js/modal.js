@@ -95,6 +95,11 @@ export function openModal(options) {
     footerLeft.innerHTML = ''
     footerRight.innerHTML = ''
 
+    const contentEl = modal.querySelector('.modal-content')
+    if (contentEl) {
+        contentEl.style.width = options.width || ''
+    }
+
     if (options.leftButtons) {
         options.leftButtons.forEach((btn) => {
             const btnEl = createModalButton(btn)
