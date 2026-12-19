@@ -296,10 +296,6 @@ export function initTorrentsForm(loadConfig, saveConfig) {
                     <option value="move" ${override?.import_mode === 'move' ? 'selected' : ''}>Move</option>
                 </select>
             </div>
-            <div class="form-group" style="margin-top: 12px;">
-                <label for="modalOverrideIgnoredErrors">Ignored error messages (one per line)</label>
-                <textarea id="modalOverrideIgnoredErrors" rows="3" style="width:100%;">${escapeHtml((override?.ignored_error_messages || []).join('\n'))}</textarea>
-            </div>
             <details style="margin-top: 12px;">
                 <summary>Problematic torrents overrides</summary>
                 <div class="checkbox-row checkbox-row-spaced">
@@ -318,13 +314,16 @@ export function initTorrentsForm(loadConfig, saveConfig) {
                 </div>
                 <div class="form-row"><label for="modalOverrideStalledMinAge">Stalled min age</label><input type="number" id="modalOverrideStalledMinAge" value="${override?.stalled_min_age ?? ''}"></div>
                 <div class="form-row"><label for="modalOverrideStalledMinProgress">Stalled min progress</label><input type="number" step="0.01" id="modalOverrideStalledMinProgress" value="${override?.stalled_min_progress ?? ''}"></div>
-                <div class="form-row"><label for="modalOverrideStalledStrikeThreshold">Stalled strike threshold</label><input type="number" id="modalOverrideStalledStrikeThreshold" value="${override?.stalled_strike_threshold ?? ''}"></div>
                 <div class="checkbox-row checkbox-row-spaced">
                     <input type="checkbox" id="modalOverrideSlowEnabled" ${override?.slow_speed_enabled ? 'checked' : ''}>
                     <label for="modalOverrideSlowEnabled">Slow speed enabled</label>
                 </div>
                 <div class="form-row"><label for="modalOverrideSlowKb">Slow speed KB</label><input type="number" id="modalOverrideSlowKb" value="${override?.slow_speed_kb ?? ''}"></div>
                 <div class="form-row"><label for="modalOverrideSlowDuration">Slow speed duration</label><input type="number" id="modalOverrideSlowDuration" value="${override?.slow_speed_duration ?? ''}"></div>
+                <div class="form-group" style="margin-top: 12px;">
+                    <label for="modalOverrideIgnoredErrors">Ignored error messages (one per line)</label>
+                    <textarea id="modalOverrideIgnoredErrors" rows="3" style="width:100%;">${escapeHtml((override?.ignored_error_messages || []).join('\n'))}</textarea>
+                </div>
                 <div class="checkbox-row checkbox-row-spaced">
                     <input type="checkbox" id="modalOverrideErrorState" ${override?.error_state_enabled ? 'checked' : ''}>
                     <label for="modalOverrideErrorState">Error state enabled</label>
@@ -471,7 +470,6 @@ export function initTorrentsForm(loadConfig, saveConfig) {
                             if (sp.value !== '') newOverride.stalled_min_progress = parseFloat(sp.value)
                             else delete newOverride.stalled_min_progress
                         }
-                        setNum('modalOverrideStalledStrikeThreshold', 'stalled_strike_threshold')
                         setBool('modalOverrideSlowEnabled', 'slow_speed_enabled')
                         setNum('modalOverrideSlowKb', 'slow_speed_kb')
                         setNum('modalOverrideSlowDuration', 'slow_speed_duration')
