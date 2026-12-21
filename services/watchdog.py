@@ -615,10 +615,21 @@ class Watchdog:
                 self.logger.debug(
                     "{bold}Watchdog{reset} Ignoring torrent {cyan}%s{reset} (error text matches filter)", name
                 )
+                # Guard: only link the grab if its id is not already in use by another download.
+                existing_grab_owner = db.query(Download).filter(Download.grab_id == grab.id).first()
+                if existing_grab_owner is not None and existing_grab_owner.hash != torrent_hash:
+                    self.logger.warning(
+                        "{bold}Watchdog{reset} Grab ID {cyan}%d{reset} already associated with download {cyan}%s{reset}. "
+                        "Ignored-error torrent {cyan}%s{reset} will be stored without a grab link.",
+                        grab.id, existing_grab_owner.hash, torrent_hash,
+                    )
+                    ignored_error_grab_id = None
+                else:
+                    ignored_error_grab_id = grab.id
                 download = Download(
                     hash=torrent_hash,
                     name=name,
-                    grab_id=grab.id,
+                    grab_id=ignored_error_grab_id,
                     client_id=self.client_id,
                     added_to_client_at=added_on,
                     save_path=save_path,
@@ -804,11 +815,71 @@ class Watchdog:
                         matched_grab = g
                         break
             if matched_grab:
-                download.grab_id = matched_grab.id
-                download.ignored = False
-                self.logger.info("{bold}Watchdog{reset} Matched previously ignored torrent {cyan}%s{reset} to grab {cyan}%d{reset}", name, matched_grab.id)
+                # Guard: only assign grab_id if it is not already used by another download.
+                existing = db.query(Download).filter(Download.grab_id == matched_grab.id).first()
+                if existing is not None and existing.hash != download.hash:
+                    self.logger.warning(
+                        "{bold}Watchdog{reset} Grab ID {cyan}%d{reset} already associated with download {cyan}%s{reset}. "
+                        "Previously ignored torrent {cyan}%s{reset} will remain ignored.",
+                        matched_grab.id, existing.hash, torrent_hash,
+                    )
+                else:
+                    download.grab_id = matched_grab.id
+                    download.ignored = False
+                    self.logger.info("{bold}Watchdog{reset} Matched previously ignored torrent {cyan}%s{reset} to grab {cyan}%d{reset}", name, matched_grab.id)
             else:
                 self.logger.debug("{bold}Watchdog{reset} Ignored torrent {cyan}%s{reset} still unmatched", name)
+
+            # Handle import-completed deletion for ignored (still unmatched) torrents.
+            if download.ignored and download.import_completed_at:
+                from config_loader import get_policy_for_torrent as _gpt
+                from services.deletion_policy import should_delete_after_import as _sdai
+                policy = _gpt(self.config, None, download.category or "")
+                import_mode = policy.get("import_mode", "auto")
+                tags = normalize_tags(torrent_info.get("tags"))
+                cat = download.category or ""
+                protected = is_protected(self.config, tags, cat, "")
+                moved_files_gone = False
+                if import_mode == "auto":
+                    try:
+                        files = self.download_client.get_torrent_files(torrent_hash)
+                        moved_files_gone = isinstance(files, list) and len(files) == 0
+                    except Exception:
+                        moved_files_gone = False
+                delete_after_move = (
+                    bool(download.import_completed_at)
+                    and not protected
+                    and (import_mode == "move" or (import_mode == "auto" and moved_files_gone))
+                )
+                delete_after_import = (
+                    _sdai(policy, bool(download.import_completed_at))
+                    and not protected
+                    and not delete_after_move
+                )
+                if delete_after_move or delete_after_import:
+                    reason_label = "import_moved" if delete_after_move else "delete_after_import"
+                    if not self._delete_allowed(name):
+                        db.commit()
+                        return
+                    if self._dry_run(name, reason_label):
+                        self._record_deletion()
+                        db.commit()
+                        return
+                    try:
+                        self.download_client.delete_torrent(torrent_hash, delete_files=True)
+                    except Exception as e:
+                        self.logger.debug(
+                            "{bold}Watchdog{reset} Could not delete ignored imported torrent {cyan}%s{reset}: %s",
+                            name, e,
+                        )
+                    self._record_deletion()
+                    download.deleted_at = time.time()
+                    download.delete_reason = "policy_met"
+                    db.commit()
+                    self.logger.info(
+                        "{bold}Watchdog{reset} Deleted ignored torrent {cyan}%s{reset} after import", name
+                    )
+                    return
             db.commit()
             return
 

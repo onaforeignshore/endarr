@@ -321,15 +321,25 @@ def handle_download(data: Dict[str, Any]):
         arr_client_instance = current_app.config.get("ARR_CLIENTS", {}).get(resolved_arr_id) if resolved_arr_id else None
 
         if not download:
-            # No download record yet – create pending import entry
-            pending = PendingImport(
-                hash=download_id.lower(),
-                import_completed_at=time.time(),
-                arr_name=arr_name,
-                media_id=media_id,
-                created_at=time.time(),
-            )
-            db.add(pending)
+            # No download record yet – create or update pending import entry
+            # (upsert to avoid UNIQUE constraint failures on duplicate events).
+            existing_pending = db.query(PendingImport).filter(
+                PendingImport.hash == download_id.lower()
+            ).first()
+            if existing_pending:
+                existing_pending.import_completed_at = time.time()
+                existing_pending.arr_name = arr_name
+                existing_pending.media_id = media_id
+                existing_pending.created_at = time.time()
+            else:
+                pending = PendingImport(
+                    hash=download_id.lower(),
+                    import_completed_at=time.time(),
+                    arr_name=arr_name,
+                    media_id=media_id,
+                    created_at=time.time(),
+                )
+                db.add(pending)
             db.commit()
             _maybe_unmonitor(arr_client_instance, arr_name, data, config, resolved_arr_id, "")
             logger.info("{bold}DownloadEvent{reset} {yellow}[PENDING]{reset} Recorded pending import for {cyan}%s{reset} (torrent not yet seen in client)", download_id)
