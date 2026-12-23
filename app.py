@@ -1164,6 +1164,79 @@ def api_mark_torrent_imported(hash: str):
     finally:
         db.close()
 
+@app.route("/api/v1/torrents/<hash>/claim-grab", methods=["POST"])
+@require_apikey
+def api_claim_torrent_grab(hash: str):
+    """Manually claim a matching grab for an ignored (unmatched) torrent.
+
+    Only succeeds when the grab's current owner is already deleted or imported,
+    so two active torrents never share one grab.
+    """
+    db = SessionLocal()
+    try:
+        download = db.query(Download).filter(Download.hash == hash).first()
+        if not download:
+            return jsonify({"error": "Torrent not found"}), 404
+        if download.deleted_at is not None:
+            return jsonify({"error": "Torrent already deleted"}), 400
+        if not download.ignored:
+            return jsonify({"error": "Torrent is already managed"}), 400
+
+        from utils.titles import normalize_release_title
+
+        norm_name = normalize_release_title(download.name or "")
+        match_window = time.time() - 7 * 86400
+        grabs = db.query(Grab).filter(Grab.grabbed_at >= match_window).all()
+        candidate_grabs = []
+        for g in grabs:
+            gn = normalize_release_title(g.release_title or "")
+            if not gn:
+                continue
+            if gn in norm_name or norm_name in gn:
+                candidate_grabs.append(g)
+                continue
+            g_tokens = set(gn.split())
+            n_tokens = set(norm_name.split())
+            if g_tokens and len(g_tokens & n_tokens) / len(g_tokens) >= 0.8:
+                candidate_grabs.append(g)
+
+        if not candidate_grabs:
+            return jsonify({"error": "No matching grab found"}), 404
+
+        chosen = None
+        old_owner = None
+        for g in sorted(candidate_grabs, key=lambda x: x.grabbed_at, reverse=True):
+            owner = db.query(Download).filter(Download.grab_id == g.id).first()
+            if owner is None or owner.hash == download.hash:
+                chosen = g
+                old_owner = owner if owner and owner.hash != download.hash else None
+                break
+            if owner.deleted_at is not None or owner.import_completed_at is not None:
+                chosen = g
+                old_owner = owner
+                break
+
+        if chosen is None:
+            return jsonify({"error": "Grab is still in use by an active download"}), 409
+
+        if old_owner is not None and old_owner.hash != download.hash:
+            old_owner.grab_id = None
+            old_owner.replaced_by_hash = download.hash
+            db.flush()
+        download.grab_id = chosen.id
+        download.ignored = False
+        download.replaces_hash = old_owner.hash if old_owner else None
+        download.upgraded_at = time.time()
+        db.commit()
+        logger.info("{bold}API{reset} Claimed grab {cyan}%d{reset} for ignored torrent {cyan}%s{reset}", chosen.id, hash)
+        return jsonify({"status": "ok", "grab_id": chosen.id}), 200
+    except Exception as e:
+        db.rollback()
+        logger.exception("Failed to claim grab for %s: %s", hash, e)
+        return jsonify({"error": str(e)}), 500
+    finally:
+        db.close()
+
 @app.route("/api/v1/torrents/<hash>", methods=["DELETE"])
 @require_apikey
 def api_delete_torrent(hash: str):

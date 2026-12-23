@@ -2,6 +2,7 @@
 
 ### Added
 
+- **Manual grab claim for ignored torrents** – an ignored (unmatched) torrent now shows a "Claim matching grab" action in the queue. It re-links the torrent to a matching grab only when that grab's previous owner is already deleted or imported, so two active torrents never share one grab. Useful for redownloads or replacement releases.
 - **Failure message filters** – `problematic_torrents.ignored_error_messages` (list of case-insensitive substrings) makes the watchdog skip torrents whose download-client error text contains a filter, instead of deleting or striking them. Evaluated each cycle without persisting state.
 - **Dry-run / test mode** – `dry_run: true` makes the watchdog log what it would delete (idle, availability, slow speed, stalled strikes, policy, age, error state, malicious) without deleting, blocklisting, searching or moving categories. By default fully read-only (no state mutation); set `dry_run_track_state: true` to track strikes and timestamps so speed-threshold and stalled-strike deletions can be reported, while still not deleting anything.
 - **Retry logic with exponential backoff** – transient *Arr and download-client failures are now retried before giving up (ArrClient requests and the watchdog's torrent fetch). Reduces skipped cycles and missed actions from brief network blips.

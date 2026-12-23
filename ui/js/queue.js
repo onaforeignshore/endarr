@@ -18,6 +18,9 @@ function renderActions(hash, row) {
     const isImported = !!row.import_completed_at
     if (row.ignored) {
         return `
+            <button class="action-btn claim-grab" data-hash="${escapeHtml(hash)}" title="Claim matching grab" aria-label="Claim matching grab">
+                <i class="fas fa-link"></i>
+            </button>
             <button class="action-btn delete-torrent" data-hash="${escapeHtml(hash)}" title="Delete torrent" aria-label="Delete torrent">
                 <i class="fas fa-trash-alt"></i>
             </button>
@@ -148,6 +151,29 @@ export function initQueuePage() {
     dt.elements.tbody.addEventListener('click', async (e) => {
         const key = getApiKey()
         if (!key) return
+
+        const claimBtn = e.target.closest('.claim-grab')
+        if (claimBtn) {
+            e.stopPropagation()
+            const hash = claimBtn.dataset.hash
+            const confirmed = await confirmAction('config', 'Claim the matching grab for this torrent?')
+            if (!confirmed) return
+            try {
+                const resp = await fetch(`/api/v1/torrents/${hash}/claim-grab`, {
+                    method: 'POST',
+                    headers: { 'X-Api-Key': key },
+                })
+                if (!resp.ok) {
+                    const err = await resp.json().catch(() => ({}))
+                    throw new Error(err.error || 'Failed')
+                }
+                showToast('Grab claimed', 'success')
+                dt.fetch()
+            } catch (err) {
+                showToast(`Error: ${err.message}`, 'error')
+            }
+            return
+        }
 
         const importBtn = e.target.closest('.mark-imported')
         if (importBtn) {
