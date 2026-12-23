@@ -3,7 +3,7 @@ import { DataTable } from './DataTable.js'
 import { escapeHtml, formatDate, formatBytes, getApiKey, consoleDebug } from './utils.js'
 import { showToast, confirmAction } from './ui-helpers.js'
 
-/* global openModal, closeModal */
+import { openModal, closeModal } from './modal.js'
 
 /**
  * Render action buttons for a torrent row.
