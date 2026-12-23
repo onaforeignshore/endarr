@@ -1,6 +1,31 @@
 from utils.titles import normalize_release_title as n
 
 
+def test_protected_trailing_tokens_preserved():
+    for title in ["Movie-US", "Movie-UK", "Movie-HDR", "Movie-Repack", "Movie-Proper"]:
+        result = n(title)
+        assert title.split("-")[-1].lower() in result
+
+
+def test_unlisted_group_removed():
+    assert n("Movie-FOO") == "movie"
+    assert n("Movie.Bar-BAZ") == "movie bar"
+
+
+def test_short_or_lowercase_trailing_not_removed():
+    assert n("Movie-ab") == "movie ab"
+    assert n("Movie-foo") == "movie foo"
+
+
+def test_false_matches_stay_different():
+    assert n("Movie A 2024 1080p WEB-DL") != n("Movie B 2024 1080p WEB-DL")
+    assert n("Movie 2024") != n("Movie 2023")
+
+
+def test_emoji_removed():
+    assert n("Movie 2024 ⭐") == "movie 2024"
+
+
 def test_dashes_and_groups_normalize():
     assert n("Complete.Strangers.2020.1080p.WEB-DL.DD2.0.H.264-FGT") == \
         n("Complete.Strangers.2020.1080p.WEB-DL.DD2.0.H.264-EVO[TGx] ⭐")
