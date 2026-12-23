@@ -9,6 +9,8 @@ SCENE_GROUPS = r'\b(?:EVO|TGx|RARBG|NTb|NTG|ETHEL|EDITH|AMZN|TEPES|YTS|MX|YIFY|R
 _PROTECTED_TRAILING = {
     "web", "dl", "webdl", "webrip", "bluray", "brrip", "bdrip", "hdtv",
     "h264", "h265", "x264", "x265", "hevc", "aac", "ac3", "ddp", "dd",
+    "hdr", "repack", "proper", "remux", "rerip", "real", "readnfo",
+    "extended", "uncut", "unrated", "directors", "cut", "final",
 }
 
 
@@ -22,8 +24,13 @@ def _strip_trailing_scene_group(title: str) -> str:
     if not match:
         return title
     token = match.group(1)
+    # Only treat alphabetic tokens of 3+ chars as possible unlisted groups.
+    # This avoids stripping country codes and short quality markers.
+    if len(token) < 3 or not token.isalpha():
+        return title
     if token.lower() in _PROTECTED_TRAILING:
         return title
+    # Scene groups are usually uppercase or mixed case.
     if not any(c.isupper() for c in token):
         return title
     return title[:match.start()]
