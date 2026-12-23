@@ -1164,6 +1164,107 @@ def api_mark_torrent_imported(hash: str):
     finally:
         db.close()
 
+import re
+
+_arr_queue_cache: dict = {}
+_arr_queue_cache_ttl = 60
+
+
+def _arr_client_type(client) -> str:
+    name = type(client).__name__.lower()
+    if "sonarr" in name:
+        return "sonarr"
+    if "lidarr" in name:
+        return "lidarr"
+    return "radarr"
+
+
+def _hinted_arr_types(title: str) -> set:
+    title_l = (title or "").lower()
+    types = set()
+    if re.search(r"\bs\d{2}e\d{2}\b", title_l):
+        types.add("sonarr")
+    if any(ext in title_l for ext in (".flac", ".mp3", ".aac", ".ogg")) or "album" in title_l:
+        types.add("lidarr")
+    if not types:
+        types.add("radarr")
+    return types
+
+
+def _get_cached_arr_queue(client) -> list:
+    key = getattr(client, "base_url", None) or id(client)
+    now = time.time()
+    entry = _arr_queue_cache.get(key)
+    if entry and now - entry[0] < _arr_queue_cache_ttl:
+        return entry[1]
+    try:
+        records = client.get_queue() or []
+    except Exception:
+        records = []
+    _arr_queue_cache[key] = (now, records)
+    return records
+
+
+def _arr_queue_fallback_candidates(db, download, norm_name: str) -> list:
+    """Build grab candidates from matching *Arr queue items."""
+    from utils.titles import normalize_release_title
+
+    clients = app.config.get("ARR_CLIENTS", {})
+    if not clients:
+        return []
+
+    types = _hinted_arr_types(download.name or "")
+    selected = {
+        cid: c for cid, c in clients.items()
+        if _arr_client_type(c) in types
+    }
+    if not selected:
+        selected = clients
+
+    candidates = []
+    seen = set()
+    for client_id, client in selected.items():
+        arr_type = _arr_client_type(client)
+        for rec in _get_cached_arr_queue(client):
+            title = rec.get("title") or ""
+            gn = normalize_release_title(title)
+            if not gn:
+                continue
+            matched = (
+                gn == norm_name
+                or gn in norm_name
+                or norm_name in gn
+            )
+            if not matched:
+                g_tokens = set(gn.split())
+                n_tokens = set(norm_name.split())
+                if g_tokens and len(g_tokens & n_tokens) / len(g_tokens) >= 0.8:
+                    matched = True
+            if not matched:
+                continue
+            # Reuse an existing grab for this normalised title, or create one.
+            existing = None
+            for g in db.query(Grab).filter(Grab.arr_name == arr_type).all():
+                if normalize_release_title(g.release_title or "") == gn:
+                    existing = g
+                    break
+            if existing is None:
+                existing = Grab(
+                    release_title=title,
+                    arr_name=arr_type,
+                    grabbed_at=time.time(),
+                    arr_id=client_id,
+                )
+                db.add(existing)
+                db.flush()
+            key = (arr_type, existing.id)
+            if key in seen:
+                continue
+            seen.add(key)
+            candidates.append(existing)
+    return candidates[:20]
+
+
 @app.route("/api/v1/torrents/<hash>/claim-grab", methods=["POST"])
 @require_apikey
 def api_claim_torrent_grab(hash: str):
@@ -1215,6 +1316,13 @@ def api_claim_torrent_grab(hash: str):
 
         is_fuzzy = not exact_candidates
         candidate_grabs = exact_candidates if exact_candidates else fuzzy_candidates
+
+        # Fall back to *Arr queues when no local grab matches.
+        if not candidate_grabs:
+            fallback = _arr_queue_fallback_candidates(db, download, norm_name)
+            if fallback:
+                candidate_grabs = fallback
+                is_fuzzy = True
 
         data = request.get_json(silent=True) or {}
         requested_grab_id = data.get("grab_id")
