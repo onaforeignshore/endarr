@@ -10,6 +10,7 @@
 
 ### Fixed
 
+- **Release title normalisation handles more formats** – dashes, unlisted trailing scene groups, and emojis are now handled, so more ignored torrents auto-match to their grabs.
 - **apply_sort supports joined-model columns** – apply_sort now accepts an extra_columns mapping, so columns coming from joined models (like arr_name on torrents) sort instead of being silently dropped. Unknown columns still warn.
 - **Unmonitor-on-import works when Sonarr omits episodes** – Sonarr Download webhooks normally carry an episodes array, but when it is missing (or lacks ids) unmonitor silently did nothing. Ids are now recovered from the Grab raw payload (stored at Grab time) and, failing that, from the episode file record.
 - **Torrent sorting by arr_name now works** – arr_name is derived from the joined Grab, not a Download column, so apply_sort rejected it and clicking the column header did nothing. The torrents endpoint now joins Grab and orders by it.

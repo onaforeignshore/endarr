@@ -3,34 +3,68 @@
 import re
 
 # Common scene groups that often appear as "-GROUP" at the end
-SCENE_GROUPS = r'\b(?:EVO|TGx|RARBG|NTb|NTG|ETHEL|EDITH|AMZN|TEPES|YTS|MX|YIFY|RZeroX|PSA|OFT|COiN)\b'
+SCENE_GROUPS = r'\b(?:EVO|TGx|RARBG|NTb|NTG|ETHEL|EDITH|AMZN|TEPES|YTS|MX|YIFY|RZeroX|PSA|OFT|COiN|KOMPOST|SPAMnEGGS|WhiteHat)\b'
+
+# Terms that can legitimately end a release title after a dash.
+_PROTECTED_TRAILING = {
+    "web", "dl", "webdl", "webrip", "bluray", "brrip", "bdrip", "hdtv",
+    "h264", "h265", "x264", "x265", "hevc", "aac", "ac3", "ddp", "dd",
+}
+
+
+def _strip_trailing_scene_group(title: str) -> str:
+    """Remove an unlisted trailing scene group (e.g. -FGT, -KOMPOST).
+
+    A trailing dash token is treated as a scene group only when it contains
+    an uppercase letter and is not a common quality term.
+    """
+    match = re.search(r'[-_.]\s*([A-Za-z][A-Za-z0-9]*)\s*$', title)
+    if not match:
+        return title
+    token = match.group(1)
+    if token.lower() in _PROTECTED_TRAILING:
+        return title
+    if not any(c.isupper() for c in token):
+        return title
+    return title[:match.start()]
 
 
 def normalize_release_title(title: str) -> str:
     """Normalise a release title for comparison.
 
-    Removes common prefixes, brackets, scene group suffixes, and normalises spaces.
+    Removes common prefixes, brackets, scene group suffixes, emojis, and
+    normalises spaces, dots, underscores and dashes.
 
     Args:
         title: The original release title.
 
     Returns:
-        Normalised title in lowercase with spaces instead of dots/underscores.
+        Normalised title in lowercase with spaces instead of dots/underscores/dashes.
     """
-    # Remove leading website prefixes (e.g., "www.Torrenting.com - ")
-    title = re.sub(r'^[\w.-]+\.[a-z]{2,}\s*-\s*', '', title, flags=re.IGNORECASE)
+    # Drop non-ASCII characters (emojis and other symbols).
+    title = title.encode("ascii", "ignore").decode("ascii")
 
-    # Remove bracketed suffixes like [UIndex.org] or [TGx]
+    # Remove leading website prefixes (e.g., "www.Torrenting.com - ").
+    # Require spaces around the dash so "WEB-DL" is not mistaken for a prefix.
+    title = re.sub(r'^[\w.-]+\.[a-z]{2,}\s+-\s+', '', title, flags=re.IGNORECASE)
+
+    # Remove bracketed and parenthesised suffixes.
     title = re.sub(r'\[.*?\]', '', title)
+    title = re.sub(r'\(.*?\)', '', title)
 
-    # Remove scene group tags that appear after a dash at the end of the title
-    # Example: "Movie.Name.2024.1080p-EVO" -> "Movie.Name.2024.1080p"
-    title = re.sub(rf'[-_.]\s*{SCENE_GROUPS}\s*$', '', title, flags=re.IGNORECASE)
+    # Remove known scene group tags that appear at the end (dash, dot, underscore or space).
+    title = re.sub(rf'[-_.\s]\s*{SCENE_GROUPS}\s*$', '', title, flags=re.IGNORECASE)
 
-    # Replace dots and underscores with spaces
+    # Remove an unlisted trailing scene group.
+    title = _strip_trailing_scene_group(title)
+
+    # Replace dots and underscores with spaces.
     title = title.replace('.', ' ').replace('_', ' ')
 
-    # Collapse multiple spaces
+    # Replace any remaining dashes with spaces.
+    title = title.replace('-', ' ')
+
+    # Collapse multiple spaces.
     title = re.sub(r'\s+', ' ', title)
 
     return title.strip().lower()
