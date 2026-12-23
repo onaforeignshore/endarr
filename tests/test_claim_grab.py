@@ -155,3 +155,97 @@ def test_claim_grab_multiple_candidates(api_client, db_session):
     )
     assert resp2.status_code == 200
     assert resp2.json["grab_id"] == grab2.id
+
+
+def test_claim_grab_arr_queue_fallback(api_client, db_session, mocker):
+    from app import app as real_app
+    import app as app_module
+
+    app_module._arr_queue_cache.clear()
+    mock_client = mocker.Mock()
+    mock_client.base_url = "http://radarr"
+    mock_client.get_queue.return_value = [
+        {"title": "Fallback Movie 2024 1080p WEB"},
+    ]
+    real_app.config["ARR_CLIENTS"] = {"radarr": mock_client}
+    real_app.config["ARR_CLIENT_NAMES"] = {"radarr": "radarr"}
+
+    now = time.time()
+    new = Download(
+        hash="newfb",
+        name="Fallback Movie 2024",
+        ignored=True,
+        added_to_client_at=now,
+    )
+    db_session.add(new)
+    db_session.commit()
+
+    resp = api_client.post(
+        "/api/v1/torrents/newfb/claim-grab?apikey=test-key",
+        json={"category": "radarr"},
+    )
+    assert resp.status_code == 409
+    data = resp.json
+    assert data["candidates"]
+    assert "Fallback Movie 2024" in data["candidates"][0]["release_title"]
+
+    grab_id = data["candidates"][0]["id"]
+    resp2 = api_client.post(
+        "/api/v1/torrents/newfb/claim-grab?apikey=test-key",
+        json={"category": "radarr", "grab_id": grab_id},
+    )
+    assert resp2.status_code == 200
+    assert resp2.json["grab_id"] == grab_id
+
+
+def test_claim_grab_arr_queue_category_picks_client(api_client, db_session, mocker):
+    from app import app as real_app
+    import app as app_module
+
+    app_module._arr_queue_cache.clear()
+    class RadarrFake:
+        def __init__(self):
+            self.base_url = "http://radarr"
+            self.called = False
+        def get_queue(self):
+            self.called = True
+            return []
+
+    class SonarrFake:
+        def __init__(self):
+            self.base_url = "http://sonarr"
+            self.called = False
+        def get_queue(self):
+            self.called = True
+            return [{"title": "Show S01E01 1080p"}]
+
+    radarr_client = RadarrFake()
+    sonarr_client = SonarrFake()
+    real_app.config["ARR_CLIENTS"] = {
+        "radarr": radarr_client,
+        "sonarr": sonarr_client,
+    }
+    real_app.config["ARR_CLIENT_NAMES"] = {
+        "radarr": "radarr",
+        "sonarr": "sonarr",
+    }
+
+    now = time.time()
+    new = Download(
+        hash="newcat",
+        name="Show S01E01",
+        ignored=True,
+        added_to_client_at=now,
+    )
+    db_session.add(new)
+    db_session.commit()
+
+    # Category points to sonarr, so radarr queue is not queried.
+    resp = api_client.post(
+        "/api/v1/torrents/newcat/claim-grab?apikey=test-key",
+        json={"category": "sonarr"},
+    )
+    assert resp.status_code == 409
+    assert resp.json["candidates"]
+    assert not radarr_client.called
+    assert sonarr_client.called

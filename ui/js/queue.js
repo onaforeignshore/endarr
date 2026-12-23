@@ -156,12 +156,15 @@ export function initQueuePage() {
         if (claimBtn) {
             e.stopPropagation()
             const hash = claimBtn.dataset.hash
+            const row = dt.state.rows.find((r) => r.hash === hash)
+            const category = row ? row.category : null
             const confirmed = await confirmAction('config', 'Claim the matching grab for this torrent?')
             if (!confirmed) return
             try {
                 const resp = await fetch(`/api/v1/torrents/${hash}/claim-grab`, {
                     method: 'POST',
-                    headers: { 'X-Api-Key': key },
+                    headers: { 'Content-Type': 'application/json', 'X-Api-Key': key },
+                    body: JSON.stringify({ category }),
                 })
                 if (resp.status === 409) {
                     const err = await resp.json().catch(() => ({}))
@@ -273,7 +276,7 @@ export function initQueuePage() {
             const resp = await fetch(`/api/v1/torrents/${hash}/claim-grab`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'X-Api-Key': key },
-                body: JSON.stringify({ grab_id: grabId }),
+                body: JSON.stringify({ grab_id: grabId, category: (dt.state.rows.find((r) => r.hash === hash) || {}).category }),
             })
             if (!resp.ok) {
                 const err = await resp.json().catch(() => ({}))

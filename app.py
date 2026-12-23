@@ -6,6 +6,7 @@ download client integration, and watchdog orchestration.
 
 import glob
 import logging
+import re
 import os
 import secrets
 import shutil
@@ -1164,8 +1165,6 @@ def api_mark_torrent_imported(hash: str):
     finally:
         db.close()
 
-import re
-
 _arr_queue_cache: dict = {}
 _arr_queue_cache_ttl = 60
 
@@ -1205,7 +1204,7 @@ def _get_cached_arr_queue(client) -> list:
     return records
 
 
-def _arr_queue_fallback_candidates(db, download, norm_name: str) -> list:
+def _arr_queue_fallback_candidates(db, download, norm_name: str, category=None) -> list:
     """Build grab candidates from matching *Arr queue items."""
     from utils.titles import normalize_release_title
 
@@ -1213,11 +1212,21 @@ def _arr_queue_fallback_candidates(db, download, norm_name: str) -> list:
     if not clients:
         return []
 
-    types = _hinted_arr_types(download.name or "")
-    selected = {
-        cid: c for cid, c in clients.items()
-        if _arr_client_type(c) in types
-    }
+    selected = {}
+    if category:
+        for cid, c in clients.items():
+            if (
+                category == cid
+                or category == app.config.get("ARR_CLIENT_NAMES", {}).get(cid)
+                or str(category).lower() == _arr_client_type(c)
+            ):
+                selected[cid] = c
+    if not selected:
+        types = _hinted_arr_types(download.name or "")
+        selected = {
+            cid: c for cid, c in clients.items()
+            if _arr_client_type(c) in types
+        }
     if not selected:
         selected = clients
 
@@ -1314,18 +1323,19 @@ def api_claim_torrent_grab(hash: str):
             fuzzy_candidates.sort(key=lambda x: x.grabbed_at, reverse=True)
             fuzzy_candidates = fuzzy_candidates[:20]
 
+        data = request.get_json(silent=True) or {}
+        requested_grab_id = data.get("grab_id")
+        category = data.get("category")
+
         is_fuzzy = not exact_candidates
         candidate_grabs = exact_candidates if exact_candidates else fuzzy_candidates
 
         # Fall back to *Arr queues when no local grab matches.
         if not candidate_grabs:
-            fallback = _arr_queue_fallback_candidates(db, download, norm_name)
+            fallback = _arr_queue_fallback_candidates(db, download, norm_name, category)
             if fallback:
                 candidate_grabs = fallback
                 is_fuzzy = True
-
-        data = request.get_json(silent=True) or {}
-        requested_grab_id = data.get("grab_id")
 
         if requested_grab_id is not None:
             chosen = next((g for g in candidate_grabs if g.id == requested_grab_id), None)
