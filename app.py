@@ -1190,6 +1190,17 @@ def _hinted_arr_types(title: str) -> set:
     return types
 
 
+def _titles_match(gn: str, norm_name: str) -> bool:
+    """Whether two normalised titles are close enough to be candidates."""
+    if not gn or not norm_name:
+        return False
+    if gn == norm_name or gn in norm_name or norm_name in gn:
+        return True
+    g_tokens = set(gn.split())
+    n_tokens = set(norm_name.split())
+    return bool(g_tokens) and len(g_tokens & n_tokens) / len(g_tokens) >= 0.8
+
+
 def _get_cached_arr_queue(client) -> list:
     key = getattr(client, "base_url", None) or id(client)
     now = time.time()
@@ -1243,17 +1254,7 @@ def _arr_queue_fallback_candidates(db, download, norm_name: str, category=None) 
             gn = normalize_release_title(title)
             if not gn:
                 continue
-            matched = (
-                gn == norm_name
-                or gn in norm_name
-                or norm_name in gn
-            )
-            if not matched:
-                g_tokens = set(gn.split())
-                n_tokens = set(norm_name.split())
-                if g_tokens and len(g_tokens & n_tokens) / len(g_tokens) >= 0.8:
-                    matched = True
-            if not matched:
+            if not _titles_match(gn, norm_name):
                 continue
             existing = existing_by_title.get(gn)
             if existing is None:
@@ -1312,12 +1313,7 @@ def api_claim_torrent_grab(hash: str):
                 gn = normalize_release_title(g.release_title or "")
                 if not gn or g.grabbed_at < match_window:
                     continue
-                if gn in norm_name or norm_name in gn:
-                    fuzzy_candidates.append(g)
-                    continue
-                g_tokens = set(gn.split())
-                n_tokens = set(norm_name.split())
-                if g_tokens and len(g_tokens & n_tokens) / len(g_tokens) >= 0.8:
+                if _titles_match(gn, norm_name):
                     fuzzy_candidates.append(g)
             # Most recent first, cap the list for reviewability.
             fuzzy_candidates.sort(key=lambda x: x.grabbed_at, reverse=True)
