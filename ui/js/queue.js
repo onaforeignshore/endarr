@@ -163,6 +163,26 @@ export function initQueuePage() {
                     method: 'POST',
                     headers: { 'X-Api-Key': key },
                 })
+                if (resp.status === 409) {
+                    const err = await resp.json().catch(() => ({}))
+                    if (err.candidates && err.candidates.length) {
+                        const body = err.candidates
+                            .map(
+                                (c) =>
+                                    `<button class="action-btn claim-candidate" data-hash="${escapeHtml(hash)}" data-grab-id="${c.id}" title="Claim this grab" aria-label="Claim this grab">
+                                        <i class="fas fa-link"></i> ${escapeHtml(c.release_title)}
+                                     </button><br>`
+                            )
+                            .join('')
+                        openModal({
+                            title: 'Choose a matching grab',
+                            bodyHtml: body,
+                            rightButtons: [{ text: 'Close', class: 'secondary-btn' }],
+                        })
+                        return
+                    }
+                    throw new Error(err.error || 'Failed')
+                }
                 if (!resp.ok) {
                     const err = await resp.json().catch(() => ({}))
                     throw new Error(err.error || 'Failed')
@@ -236,6 +256,33 @@ export function initQueuePage() {
                 showToast(`Error: ${err.message}`, 'error')
             }
             return
+                }
+    })
+
+    // Candidate grab picker (when several grabs share one normalised title)
+    document.addEventListener('click', async (e) => {
+        const candBtn = e.target.closest('.claim-candidate')
+        if (!candBtn) return
+        e.stopPropagation()
+        const hash = candBtn.dataset.hash
+        const grabId = parseInt(candBtn.dataset.grabId, 10)
+        const key = getApiKey()
+        if (!key) return
+        closeModal()
+        try {
+            const resp = await fetch(`/api/v1/torrents/${hash}/claim-grab`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Api-Key': key },
+                body: JSON.stringify({ grab_id: grabId }),
+            })
+            if (!resp.ok) {
+                const err = await resp.json().catch(() => ({}))
+                throw new Error(err.error || 'Failed')
+            }
+            showToast('Grab claimed', 'success')
+            dt.fetch()
+        } catch (err) {
+            showToast(`Error: ${err.message}`, 'error')
         }
     })
 }

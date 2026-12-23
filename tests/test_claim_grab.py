@@ -130,3 +130,28 @@ def test_claim_grab_owner_deleted(api_client, db_session):
     assert new_row.ignored is False
     assert new_row.grab_id == grab.id
     assert old_row.grab_id is None
+
+
+def test_claim_grab_multiple_candidates(api_client, db_session):
+    now = time.time()
+    grab1 = Grab(release_title="Test Movie 2024", arr_name="radarr", grabbed_at=now)
+    grab2 = Grab(release_title="Test Movie 2024", arr_name="sonarr", grabbed_at=now + 1)
+    db_session.add_all([grab1, grab2])
+    db_session.commit()
+    old1 = Download(hash="oldm1", name="Test Movie 2024", grab_id=grab1.id, added_to_client_at=now, import_completed_at=now)
+    old2 = Download(hash="oldm2", name="Test Movie 2024", grab_id=grab2.id, added_to_client_at=now, deleted_at=now)
+    new = Download(hash="newm", name="Test Movie 2024", ignored=True, added_to_client_at=now)
+    db_session.add_all([old1, old2, new])
+    db_session.commit()
+    resp = api_client.post("/api/v1/torrents/newm/claim-grab?apikey=test-key")
+    assert resp.status_code == 409
+    data = resp.json
+    assert "candidates" in data
+    assert len(data["candidates"]) == 2
+    # Choosing the eligible grab succeeds.
+    resp2 = api_client.post(
+        "/api/v1/torrents/newm/claim-grab?apikey=test-key",
+        json={"grab_id": grab2.id},
+    )
+    assert resp2.status_code == 200
+    assert resp2.json["grab_id"] == grab2.id

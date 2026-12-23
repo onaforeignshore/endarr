@@ -1185,39 +1185,43 @@ def api_claim_torrent_grab(hash: str):
         from utils.titles import normalize_release_title
 
         norm_name = normalize_release_title(download.name or "")
-        match_window = time.time() - 7 * 86400
-        grabs = db.query(Grab).filter(Grab.grabbed_at >= match_window).all()
-        candidate_grabs = []
-        for g in grabs:
-            gn = normalize_release_title(g.release_title or "")
-            if not gn:
-                continue
-            if gn in norm_name or norm_name in gn:
-                candidate_grabs.append(g)
-                continue
-            g_tokens = set(gn.split())
-            n_tokens = set(norm_name.split())
-            if g_tokens and len(g_tokens & n_tokens) / len(g_tokens) >= 0.8:
-                candidate_grabs.append(g)
+        # Require an exact normalised title match so a claim cannot attach to
+        # an unrelated release.
+        all_grabs = db.query(Grab).all()
+        candidate_grabs = [
+            g for g in all_grabs
+            if normalize_release_title(g.release_title or "") == norm_name
+        ]
 
-        if not candidate_grabs:
-            return jsonify({"error": "No matching grab found"}), 404
+        data = request.get_json(silent=True) or {}
+        requested_grab_id = data.get("grab_id")
 
-        chosen = None
-        old_owner = None
-        for g in sorted(candidate_grabs, key=lambda x: x.grabbed_at, reverse=True):
-            owner = db.query(Download).filter(Download.grab_id == g.id).first()
-            if owner is None or owner.hash == download.hash:
-                chosen = g
-                old_owner = owner if owner and owner.hash != download.hash else None
-                break
-            if owner.deleted_at is not None or owner.import_completed_at is not None:
-                chosen = g
-                old_owner = owner
-                break
+        if requested_grab_id is not None:
+            chosen = next((g for g in candidate_grabs if g.id == requested_grab_id), None)
+            if chosen is None:
+                return jsonify({"error": "Grab not found among exact matches"}), 400
+        else:
+            if not candidate_grabs:
+                return jsonify({"error": "No exact matching grab found"}), 404
+            if len(candidate_grabs) > 1:
+                return jsonify({
+                    "error": "Multiple matching grabs; choose one",
+                    "candidates": [
+                        {
+                            "id": g.id,
+                            "release_title": g.release_title,
+                            "arr_name": g.arr_name,
+                            "grabbed_at": g.grabbed_at,
+                        }
+                        for g in candidate_grabs
+                    ],
+                }), 409
+            chosen = candidate_grabs[0]
 
-        if chosen is None:
-            return jsonify({"error": "Grab is still in use by an active download"}), 409
+        old_owner = db.query(Download).filter(Download.grab_id == chosen.id).first()
+        if old_owner is not None and old_owner.hash != download.hash:
+            if old_owner.deleted_at is None and old_owner.import_completed_at is None:
+                return jsonify({"error": "Grab is still in use by an active download"}), 409
 
         if old_owner is not None and old_owner.hash != download.hash:
             old_owner.grab_id = None
