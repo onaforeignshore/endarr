@@ -1085,6 +1085,8 @@ def api_torrents():
             query = query.filter(Download.deleted_at.is_(None))
         elif status == "deleted":
             query = query.filter(Download.deleted_at.isnot(None))
+        elif status == "ignored":
+            query = query.filter(Download.ignored == True, Download.deleted_at.is_(None))
 
         arr_name_filter = request.args.get("arr_name")
         sort_by = request.args.get("sort_by", "")
@@ -1129,6 +1131,7 @@ def api_torrents():
                 "deleted_at": d.deleted_at,
                 "delete_reason": d.delete_reason,
                 "dangerous_files": d.dangerous_files,
+                "ignored": d.ignored,
                 "stall_strikes": d.stall_strikes,
                 "total_size": d.total_size or 0,
                 "save_path": d.save_path or "",

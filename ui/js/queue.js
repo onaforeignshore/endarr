@@ -12,8 +12,17 @@ import { showToast, confirmAction } from './ui-helpers.js'
  * @returns {string} HTML string of action buttons.
  */
 function renderActions(hash, row) {
-    if (!row.arr_name) return ''
+    // Ignored (unmatched) torrents have no *Arr owner, but the user may
+    // still want to delete them manually.
+    if (!row.arr_name && !row.ignored) return ''
     const isImported = !!row.import_completed_at
+    if (row.ignored) {
+        return `
+            <button class="action-btn delete-torrent" data-hash="${escapeHtml(hash)}" title="Delete torrent" aria-label="Delete torrent">
+                <i class="fas fa-trash-alt"></i>
+            </button>
+        `
+    }
     const importBtn = isImported
         ? ''
         : `<button class="action-btn mark-imported" data-hash="${escapeHtml(hash)}" title="Mark as Imported" aria-label="Mark as Imported">
@@ -94,7 +103,7 @@ export function initQueuePage() {
                 visible: true,
                 chip: true,
                 sortable: false,
-                render: (v) => v || 'Active',
+                render: (v, row) => (row && row.ignored ? 'Ignored' : (v || 'Active')),
             },
             {
                 key: 'added_to_client_at',
