@@ -229,6 +229,7 @@ for arr in arrs_config:
             except Exception as e:  # pragma: no cover - defensive
                 logger.warning("{bold}ArrClient{reset} API version detection failed for {cyan}%s{reset}: %s",
                                arr.get("name", client_id), e)
+        arr_client._arr_type = arr_type
         app.config["ARR_CLIENTS"][client_id] = arr_client
         app.config["ARR_CLIENT_NAMES"][client_id] = arr.get("name", client_id)
         logger.info("{bold}ArrClient{reset} Initialized {cyan}%s{reset} client for {cyan}%s{reset}",
@@ -1170,6 +1171,9 @@ _arr_queue_cache_ttl = 60
 
 
 def _arr_client_type(client) -> str:
+    arr_type = getattr(client, "_arr_type", None)
+    if arr_type in ("radarr", "sonarr", "lidarr"):
+        return arr_type
     name = type(client).__name__.lower()
     if "sonarr" in name:
         return "sonarr"
@@ -1216,7 +1220,11 @@ def _get_cached_arr_queue(client) -> list:
 
 
 def _arr_queue_fallback_candidates(db, download, norm_name: str, category=None) -> list:
-    """Build grab candidates from matching *Arr queue items."""
+    """Build deferred grab candidates from matching *Arr queue items.
+
+    Grabs are not created here; they are created only when the user
+    confirms a candidate.
+    """
     from utils.titles import normalize_release_title
 
     clients = app.config.get("ARR_CLIENTS", {})
@@ -1245,33 +1253,25 @@ def _arr_queue_fallback_candidates(db, download, norm_name: str, category=None) 
     seen = set()
     for client_id, client in selected.items():
         arr_type = _arr_client_type(client)
-        existing_by_title = {
-            normalize_release_title(g.release_title or ""): g
-            for g in db.query(Grab).filter(Grab.arr_name == arr_type).all()
-        }
         for rec in _get_cached_arr_queue(client):
             title = rec.get("title") or ""
             gn = normalize_release_title(title)
-            if not gn:
+            if not gn or not _titles_match(gn, norm_name):
                 continue
-            if not _titles_match(gn, norm_name):
+            queue_key = f"{client_id}:{rec.get('id', title)}"
+            if queue_key in seen:
                 continue
-            existing = existing_by_title.get(gn)
-            if existing is None:
-                existing = Grab(
-                    release_title=title,
-                    arr_name=arr_type,
-                    grabbed_at=time.time(),
-                    arr_id=client_id,
-                )
-                db.add(existing)
-                db.flush()
-                existing_by_title[gn] = existing
-            key = (arr_type, existing.id)
-            if key in seen:
-                continue
-            seen.add(key)
-            candidates.append(existing)
+            seen.add(queue_key)
+            candidates.append({
+                "kind": "queue",
+                "grab": None,
+                "id": queue_key,
+                "release_title": title,
+                "arr_name": arr_type,
+                "arr_id": client_id,
+                "queue_key": queue_key,
+                "grabbed_at": None,
+            })
     return candidates[:20]
 
 
@@ -1298,9 +1298,19 @@ def api_claim_torrent_grab(hash: str):
         norm_name = normalize_release_title(download.name or "")
         all_grabs = db.query(Grab).all()
 
+        def _grab_descriptor(g):
+            return {
+                "kind": "grab",
+                "grab": g,
+                "id": g.id,
+                "release_title": g.release_title,
+                "arr_name": g.arr_name,
+                "grabbed_at": g.grabbed_at,
+            }
+
         # Prefer exact normalised title matches.
         exact_candidates = [
-            g for g in all_grabs
+            _grab_descriptor(g) for g in all_grabs
             if normalize_release_title(g.release_title or "") == norm_name
         ]
 
@@ -1314,9 +1324,9 @@ def api_claim_torrent_grab(hash: str):
                 if not gn or g.grabbed_at < match_window:
                     continue
                 if _titles_match(gn, norm_name):
-                    fuzzy_candidates.append(g)
+                    fuzzy_candidates.append(_grab_descriptor(g))
             # Most recent first, cap the list for reviewability.
-            fuzzy_candidates.sort(key=lambda x: x.grabbed_at, reverse=True)
+            fuzzy_candidates.sort(key=lambda c: c["grabbed_at"] or 0, reverse=True)
             fuzzy_candidates = fuzzy_candidates[:20]
 
         data = request.get_json(silent=True) or {}
@@ -1333,42 +1343,61 @@ def api_claim_torrent_grab(hash: str):
                 candidate_grabs = fallback
                 is_fuzzy = True
 
+        def _eligible(candidate):
+            if candidate["kind"] == "queue":
+                return True
+            g = candidate["grab"]
+            owner = db.query(Download).filter(Download.grab_id == g.id).first()
+            if owner is None or owner.hash == download.hash:
+                return True
+            return owner.deleted_at is not None or owner.import_completed_at is not None
+
         if requested_grab_id is not None:
-            chosen = next((g for g in candidate_grabs if g.id == requested_grab_id), None)
+            chosen = next(
+                (c for c in candidate_grabs if str(c["id"]) == str(requested_grab_id)),
+                None,
+            )
             if chosen is None:
                 return jsonify({"error": "Grab not found among matches"}), 400
         else:
             if not candidate_grabs:
                 return jsonify({"error": "No matching grab found"}), 404
 
-            # Fuzzy matches are never auto-attached; the user must confirm one.
-            eligible_candidates = []
-            for g in candidate_grabs:
-                owner = db.query(Download).filter(Download.grab_id == g.id).first()
-                if owner is None or owner.hash == download.hash:
-                    eligible_candidates.append(g)
-                elif owner.deleted_at is not None or owner.import_completed_at is not None:
-                    eligible_candidates.append(g)
+            eligible_candidates = [c for c in candidate_grabs if _eligible(c)]
 
             if not eligible_candidates:
                 return jsonify({"error": "All matching grabs are still in use"}), 409
 
+            # Fuzzy matches are never auto-attached; the user must confirm one.
             if is_fuzzy or len(eligible_candidates) > 1:
                 return jsonify({
                     "error": "Multiple matching grabs; choose one",
                     "candidates": [
                         {
-                            "id": g.id,
-                            "release_title": g.release_title,
-                            "arr_name": g.arr_name,
-                            "grabbed_at": g.grabbed_at,
+                            "id": c["id"],
+                            "release_title": c["release_title"],
+                            "arr_name": c["arr_name"],
+                            "grabbed_at": c["grabbed_at"],
                         }
-                        for g in eligible_candidates
+                        for c in eligible_candidates
                     ],
                 }), 409
             chosen = eligible_candidates[0]
 
-        old_owner = db.query(Download).filter(Download.grab_id == chosen.id).first()
+        # Create the grab now if it came from an *Arr queue.
+        if chosen["kind"] == "queue":
+            grab = Grab(
+                release_title=chosen["release_title"],
+                arr_name=chosen["arr_name"],
+                grabbed_at=time.time(),
+                arr_id=chosen["arr_id"],
+            )
+            db.add(grab)
+            db.flush()
+        else:
+            grab = chosen["grab"]
+
+        old_owner = db.query(Download).filter(Download.grab_id == grab.id).first()
         if old_owner is not None and old_owner.hash != download.hash:
             if old_owner.deleted_at is None and old_owner.import_completed_at is None:
                 return jsonify({"error": "Grab is still in use by an active download"}), 409
@@ -1377,13 +1406,13 @@ def api_claim_torrent_grab(hash: str):
             old_owner.grab_id = None
             old_owner.replaced_by_hash = download.hash
             db.flush()
-        download.grab_id = chosen.id
+        download.grab_id = grab.id
         download.ignored = False
         download.replaces_hash = old_owner.hash if old_owner else None
         download.upgraded_at = time.time()
         db.commit()
-        logger.info("{bold}API{reset} Claimed grab {cyan}%d{reset} for ignored torrent {cyan}%s{reset}", chosen.id, hash)
-        return jsonify({"status": "ok", "grab_id": chosen.id}), 200
+        logger.info("{bold}API{reset} Claimed grab {cyan}%d{reset} for ignored torrent {cyan}%s{reset}", grab.id, hash)
+        return jsonify({"status": "ok", "grab_id": grab.id}), 200
     except Exception as e:
         db.rollback()
         logger.exception("Failed to claim grab for %s: %s", hash, e)

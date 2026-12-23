@@ -190,12 +190,13 @@ def test_claim_grab_arr_queue_fallback(api_client, db_session, mocker):
     assert "Fallback Movie 2024" in data["candidates"][0]["release_title"]
 
     grab_id = data["candidates"][0]["id"]
+    assert isinstance(grab_id, str)
     resp2 = api_client.post(
         "/api/v1/torrents/newfb/claim-grab?apikey=test-key",
         json={"category": "radarr", "grab_id": grab_id},
     )
     assert resp2.status_code == 200
-    assert resp2.json["grab_id"] == grab_id
+    assert isinstance(resp2.json["grab_id"], int)
 
 
 def test_claim_grab_arr_queue_category_picks_client(api_client, db_session, mocker):
