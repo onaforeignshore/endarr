@@ -792,25 +792,6 @@ class Watchdog:
             download.category = torrent_info.get("category", download.category)
             download.save_path = torrent_info.get("save_path", download.save_path)
 
-            # Scan ignored (unmatched) torrents for dangerous files before the
-            # hash-like early return, so a torrent carrying a .exe/.scr/... is
-            # flagged and removed even when Endarr cannot match it to a grab.
-            if download.dangerous_files == 0:
-                try:
-                    files = self.download_client.get_torrent_files(torrent_hash)
-                    scan_grab = None
-                    if download.grab_id:
-                        scan_grab = db.query(Grab).filter(Grab.id == download.grab_id).first()
-                    if self._delete_if_dangerous(db, download, files, name, scan_grab):
-                        db.commit()
-                        return
-                    db.commit()
-                except Exception as e:
-                    self.logger.warning(
-                        "{bold}Watchdog{reset} Could not fetch files for ignored torrent {cyan}%s{reset}: %s",
-                        name, e,
-                    )
-
             is_hash_like = (len(name) == 40 and all(c in "0123456789abcdef" for c in name.lower())) or len(name) < 10
             if is_hash_like:
                 return
