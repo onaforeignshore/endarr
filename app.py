@@ -1185,13 +1185,36 @@ def api_claim_torrent_grab(hash: str):
         from utils.titles import normalize_release_title
 
         norm_name = normalize_release_title(download.name or "")
-        # Require an exact normalised title match so a claim cannot attach to
-        # an unrelated release.
         all_grabs = db.query(Grab).all()
-        candidate_grabs = [
+
+        # Prefer exact normalised title matches.
+        exact_candidates = [
             g for g in all_grabs
             if normalize_release_title(g.release_title or "") == norm_name
         ]
+
+        # Fall back to a broader, reviewable candidate list when there is no
+        # exact match, so the user can still confirm a grab manually.
+        fuzzy_candidates = []
+        if not exact_candidates:
+            match_window = time.time() - 7 * 86400
+            for g in all_grabs:
+                gn = normalize_release_title(g.release_title or "")
+                if not gn or g.grabbed_at < match_window:
+                    continue
+                if gn in norm_name or norm_name in gn:
+                    fuzzy_candidates.append(g)
+                    continue
+                g_tokens = set(gn.split())
+                n_tokens = set(norm_name.split())
+                if g_tokens and len(g_tokens & n_tokens) / len(g_tokens) >= 0.8:
+                    fuzzy_candidates.append(g)
+            # Most recent first, cap the list for reviewability.
+            fuzzy_candidates.sort(key=lambda x: x.grabbed_at, reverse=True)
+            fuzzy_candidates = fuzzy_candidates[:20]
+
+        is_fuzzy = not exact_candidates
+        candidate_grabs = exact_candidates if exact_candidates else fuzzy_candidates
 
         data = request.get_json(silent=True) or {}
         requested_grab_id = data.get("grab_id")
@@ -1199,11 +1222,24 @@ def api_claim_torrent_grab(hash: str):
         if requested_grab_id is not None:
             chosen = next((g for g in candidate_grabs if g.id == requested_grab_id), None)
             if chosen is None:
-                return jsonify({"error": "Grab not found among exact matches"}), 400
+                return jsonify({"error": "Grab not found among matches"}), 400
         else:
             if not candidate_grabs:
-                return jsonify({"error": "No exact matching grab found"}), 404
-            if len(candidate_grabs) > 1:
+                return jsonify({"error": "No matching grab found"}), 404
+
+            # Fuzzy matches are never auto-attached; the user must confirm one.
+            eligible_candidates = []
+            for g in candidate_grabs:
+                owner = db.query(Download).filter(Download.grab_id == g.id).first()
+                if owner is None or owner.hash == download.hash:
+                    eligible_candidates.append(g)
+                elif owner.deleted_at is not None or owner.import_completed_at is not None:
+                    eligible_candidates.append(g)
+
+            if not eligible_candidates:
+                return jsonify({"error": "All matching grabs are still in use"}), 409
+
+            if is_fuzzy or len(eligible_candidates) > 1:
                 return jsonify({
                     "error": "Multiple matching grabs; choose one",
                     "candidates": [
@@ -1213,10 +1249,10 @@ def api_claim_torrent_grab(hash: str):
                             "arr_name": g.arr_name,
                             "grabbed_at": g.grabbed_at,
                         }
-                        for g in candidate_grabs
+                        for g in eligible_candidates
                     ],
                 }), 409
-            chosen = candidate_grabs[0]
+            chosen = eligible_candidates[0]
 
         old_owner = db.query(Download).filter(Download.grab_id == chosen.id).first()
         if old_owner is not None and old_owner.hash != download.hash:

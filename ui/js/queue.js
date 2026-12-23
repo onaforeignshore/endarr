@@ -170,7 +170,7 @@ export function initQueuePage() {
                             .map(
                                 (c) =>
                                     `<button class="action-btn claim-candidate" data-hash="${escapeHtml(hash)}" data-grab-id="${c.id}" title="Claim this grab" aria-label="Claim this grab">
-                                        <i class="fas fa-link"></i> ${escapeHtml(c.release_title)}
+                                        <i class="fas fa-link"></i> ${escapeHtml(c.release_title)}${c.arr_name ? ' — ' + escapeHtml(c.arr_name) : ''}
                                      </button><br>`
                             )
                             .join('')
