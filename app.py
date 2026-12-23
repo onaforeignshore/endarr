@@ -1234,6 +1234,10 @@ def _arr_queue_fallback_candidates(db, download, norm_name: str, category=None) 
     seen = set()
     for client_id, client in selected.items():
         arr_type = _arr_client_type(client)
+        existing_by_title = {
+            normalize_release_title(g.release_title or ""): g
+            for g in db.query(Grab).filter(Grab.arr_name == arr_type).all()
+        }
         for rec in _get_cached_arr_queue(client):
             title = rec.get("title") or ""
             gn = normalize_release_title(title)
@@ -1251,12 +1255,7 @@ def _arr_queue_fallback_candidates(db, download, norm_name: str, category=None) 
                     matched = True
             if not matched:
                 continue
-            # Reuse an existing grab for this normalised title, or create one.
-            existing = None
-            for g in db.query(Grab).filter(Grab.arr_name == arr_type).all():
-                if normalize_release_title(g.release_title or "") == gn:
-                    existing = g
-                    break
+            existing = existing_by_title.get(gn)
             if existing is None:
                 existing = Grab(
                     release_title=title,
@@ -1266,6 +1265,7 @@ def _arr_queue_fallback_candidates(db, download, norm_name: str, category=None) 
                 )
                 db.add(existing)
                 db.flush()
+                existing_by_title[gn] = existing
             key = (arr_type, existing.id)
             if key in seen:
                 continue
