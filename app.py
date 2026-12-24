@@ -1905,6 +1905,18 @@ def api_force_watchdog_scan():
     if not target_watchdog:
         logger.warning("{bold}API{reset} No watchdog found for client: {cyan}%s{reset}", client_name)
         return jsonify({"error": f"Watchdog not found for client '{client_name}'"}), 404
+    # Reset cached scan state so config changes (e.g. new dangerous extensions)
+    # are re-evaluated during this scan.
+    db = SessionLocal()
+    try:
+        if getattr(target_watchdog, "client_id", None):
+            db.query(Download).filter(Download.client_id == target_watchdog.client_id).update({"dangerous_files": 0})
+        else:
+            db.query(Download).update({"dangerous_files": 0})
+        db.commit()
+    finally:
+        db.close()
+
     def run_cycle():
         logger.info("{bold}Watchdog{reset} Manual scan thread started for {cyan}%s{reset}", target_watchdog.name)
         try:
