@@ -18,13 +18,13 @@ function setSidebarOpen(open) {
     sidebarEl.classList.toggle('open', open)
     if (sidebarOverlay) sidebarOverlay.classList.toggle('visible', open)
     if (sidebarToggle) sidebarToggle.setAttribute('aria-expanded', String(open))
-    if (mainEl) mainEl.inert = open && isMobile()
+    if (mainEl && 'inert' in mainEl) mainEl.inert = open && isMobile()
     if (isMobile()) {
         sidebarEl.setAttribute('aria-hidden', String(!open))
-        sidebarEl.inert = !open
+        if ('inert' in sidebarEl) sidebarEl.inert = !open
     } else {
         sidebarEl.removeAttribute('aria-hidden')
-        sidebarEl.inert = false
+        if ('inert' in sidebarEl) sidebarEl.inert = false
     }
     const target = open
         ? (sidebarFocusables()[0] || sidebarEl.querySelector('.nav-item'))
