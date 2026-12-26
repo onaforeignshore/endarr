@@ -1387,6 +1387,17 @@ a.action-btn {
     background: var(--border-color);
     transform: translateX(-50%);
 }
+
+@media (max-width: 900px) {
+    .problematic-grid,
+    .advanced-two-col {
+        grid-template-columns: 1fr;
+    }
+    .problematic-grid::after,
+    .advanced-two-col::after {
+        display: none;
+    }
+}
 .problematic-cell {
     display: flex;
     flex-direction: column;
