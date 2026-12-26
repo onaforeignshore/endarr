@@ -21,6 +21,9 @@ Endarr runs as a single Docker container and works with any download client (qBi
 - Detects and blocks dangerous file extensions (`.exe`, `.scr`, `.lnk`)
 - Protects torrents you don’t want deleted (by tag, category, or tracker domain)
 - Supports six download clients – not just qBittorrent
+- Handles ignored (unmatched) torrents with manual claim and Arr queue fallback
+- Deletes torrents stuck at 0% progress with a configurable zero-progress timeout
+- Responsive WebUI with a mobile-friendly navigation drawer
 - WebUI dashboard for monitoring torrents, grabs, downloads, and blacklist
 - Built‑in configuration validation and issue reporting
 
