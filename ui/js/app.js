@@ -2,6 +2,7 @@
 const sidebarToggle = document.getElementById('sidebarToggle')
 const sidebarEl = document.querySelector('.sidebar')
 const sidebarOverlay = document.getElementById('sidebarOverlay')
+const mainEl = document.querySelector('.main')
 function isMobileViewport() {
     return window.innerWidth <= 768
 }
@@ -20,19 +21,25 @@ function closeSidebar() {
     if (!sidebarEl) return
     sidebarEl.classList.remove('open')
     if (sidebarOverlay) sidebarOverlay.classList.remove('visible')
+    if (mainEl && 'inert' in mainEl) mainEl.inert = false
     if (sidebarToggle) {
         sidebarToggle.setAttribute('aria-expanded', 'false')
         sidebarToggle.focus()
     }
     syncSidebarA11y()
 }
+function getSidebarFocusables() {
+    if (!sidebarEl) return []
+    return Array.from(sidebarEl.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'))
+}
 function openSidebar() {
     if (!sidebarEl) return
     sidebarEl.classList.add('open')
     if (sidebarOverlay) sidebarOverlay.classList.add('visible')
     if (sidebarToggle) sidebarToggle.setAttribute('aria-expanded', 'true')
+    if (mainEl && 'inert' in mainEl) mainEl.inert = true
     syncSidebarA11y()
-    const firstItem = sidebarEl.querySelector('.nav-item')
+    const firstItem = getSidebarFocusables()[0] || sidebarEl.querySelector('.nav-item')
     if (firstItem) firstItem.focus()
 }
 if (sidebarToggle) {
@@ -53,6 +60,33 @@ document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && isMobileViewport() && sidebarEl && sidebarEl.classList.contains('open')) {
         closeSidebar()
     }
+})
+
+document.addEventListener('keydown', (e) => {
+    if (!isMobileViewport() || !sidebarEl || !sidebarEl.classList.contains('open')) return
+    if (e.key !== 'Tab') return
+    const focusables = getSidebarFocusables()
+    if (!focusables.length) return
+    const first = focusables[0]
+    const last = focusables[focusables.length - 1]
+    if (e.shiftKey) {
+        if (document.activeElement === first) {
+            e.preventDefault()
+            last.focus()
+        }
+    } else {
+        if (document.activeElement === last) {
+            e.preventDefault()
+            first.focus()
+        }
+    }
+})
+
+document.addEventListener('focusin', (e) => {
+    if (!isMobileViewport() || !sidebarEl || !sidebarEl.classList.contains('open')) return
+    if (sidebarEl.contains(e.target) || e.target === sidebarToggle) return
+    const first = getSidebarFocusables()[0]
+    if (first) first.focus()
 })
 window.addEventListener('resize', () => {
     if (!isMobileViewport() && sidebarEl && sidebarEl.classList.contains('open')) {
