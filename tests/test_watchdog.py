@@ -1109,3 +1109,106 @@ def test_per_arr_max_download_time_override(watchdog, db_session, mocker):
     watchdog._handle_existing_torrent(db_session, torrent_info)
     db_session.refresh(dl)
     assert dl.deleted_at is not None
+
+
+def test_zero_progress_timeout_deletes(watchdog, db_session, mocker):
+    """Zero-progress timeout deletes a torrent stuck at 0% progress."""
+    watchdog.config["problematic_torrents"] = {"zero_progress_timeout_hours": 1}
+    grab = Grab(id=70, release_title="Meta", arr_name="radarr",
+                grabbed_at=time.time())
+    db_session.add(grab)
+    db_session.commit()
+    dl = Download(hash="zeroprog", grab_id=grab.id, ignored=False,
+                  import_completed_at=None, dangerous_files=1)
+    db_session.add(dl)
+    db_session.commit()
+    mocker.patch.object(watchdog.download_client, "delete_torrent")
+    mocker.patch.object(watchdog.download_client, "get_torrent_files", return_value=[])
+    mocker.patch.object(watchdog.download_client, "get_torrent_trackers", return_value=[])
+    mocker.patch("services.watchdog.get_policy_for_torrent", return_value={"delete_policy": "none"})
+    mocker.patch("services.watchdog.should_delete_torrent", return_value=False)
+    mocker.patch("services.watchdog.should_delete_after_import", return_value=False)
+    torrent_info = {"hash": "zeroprog", "name": "Meta", "state": "downloading",
+                    "tags": [], "added_on": time.time() - 7200, "ratio": 0.0,
+                    "num_seeds": 0, "num_peers": 0, "progress": 0.0}
+    watchdog._handle_existing_torrent(db_session, torrent_info)
+    db_session.refresh(dl)
+    assert dl.deleted_at is not None
+    assert dl.delete_reason == "zero_progress"
+
+
+def test_zero_progress_timeout_skips_progressing(watchdog, db_session, mocker):
+    """A torrent with progress is not deleted by the zero-progress timeout."""
+    watchdog.config["problematic_torrents"] = {"zero_progress_timeout_hours": 1}
+    grab = Grab(id=71, release_title="Slow", arr_name="radarr",
+                grabbed_at=time.time())
+    db_session.add(grab)
+    db_session.commit()
+    dl = Download(hash="zeroprog2", grab_id=grab.id, ignored=False,
+                  import_completed_at=None, dangerous_files=1)
+    db_session.add(dl)
+    db_session.commit()
+    mocker.patch.object(watchdog.download_client, "delete_torrent")
+    mocker.patch.object(watchdog.download_client, "get_torrent_files", return_value=[])
+    mocker.patch.object(watchdog.download_client, "get_torrent_trackers", return_value=[])
+    mocker.patch("services.watchdog.get_policy_for_torrent", return_value={"delete_policy": "none"})
+    mocker.patch("services.watchdog.should_delete_torrent", return_value=False)
+    mocker.patch("services.watchdog.should_delete_after_import", return_value=False)
+    torrent_info = {"hash": "zeroprog2", "name": "Slow", "state": "downloading",
+                    "tags": [], "added_on": time.time() - 7200, "ratio": 0.0,
+                    "num_seeds": 0, "num_peers": 0, "progress": 0.5}
+    watchdog._handle_existing_torrent(db_session, torrent_info)
+    db_session.refresh(dl)
+    assert dl.deleted_at is None
+
+
+def test_zero_progress_timeout_protected(watchdog, db_session, mocker):
+    """A protected torrent is not deleted by the zero-progress timeout."""
+    watchdog.config["problematic_torrents"] = {"zero_progress_timeout_hours": 1}
+    watchdog.config["protection"] = {"tags": ["private"], "categories": [], "tracker_domains": []}
+    grab = Grab(id=72, release_title="Prot", arr_name="radarr",
+                grabbed_at=time.time())
+    db_session.add(grab)
+    db_session.commit()
+    dl = Download(hash="zeroprot", grab_id=grab.id, ignored=False,
+                  import_completed_at=None, dangerous_files=1)
+    db_session.add(dl)
+    db_session.commit()
+    mocker.patch.object(watchdog.download_client, "delete_torrent")
+    mocker.patch.object(watchdog.download_client, "get_torrent_files", return_value=[])
+    mocker.patch.object(watchdog.download_client, "get_torrent_trackers", return_value=[])
+    mocker.patch("services.watchdog.get_policy_for_torrent", return_value={"delete_policy": "none"})
+    mocker.patch("services.watchdog.should_delete_torrent", return_value=False)
+    mocker.patch("services.watchdog.should_delete_after_import", return_value=False)
+    torrent_info = {"hash": "zeroprot", "name": "Prot", "state": "downloading",
+                    "tags": ["private"], "added_on": time.time() - 7200,
+                    "ratio": 0.0, "num_seeds": 0, "num_peers": 0, "progress": 0.0}
+    watchdog._handle_existing_torrent(db_session, torrent_info)
+    db_session.refresh(dl)
+    assert dl.deleted_at is None
+
+
+def test_zero_progress_timeout_dry_run(watchdog, db_session, mocker):
+    """Dry run does not delete, but logs the zero-progress deletion."""
+    watchdog.config["problematic_torrents"] = {"zero_progress_timeout_hours": 1}
+    watchdog.config["dry_run"] = True
+    grab = Grab(id=73, release_title="Dry", arr_name="radarr",
+                grabbed_at=time.time())
+    db_session.add(grab)
+    db_session.commit()
+    dl = Download(hash="zerodry", grab_id=grab.id, ignored=False,
+                  import_completed_at=None, dangerous_files=1)
+    db_session.add(dl)
+    db_session.commit()
+    mocker.patch.object(watchdog.download_client, "delete_torrent")
+    mocker.patch.object(watchdog.download_client, "get_torrent_files", return_value=[])
+    mocker.patch.object(watchdog.download_client, "get_torrent_trackers", return_value=[])
+    mocker.patch("services.watchdog.get_policy_for_torrent", return_value={"delete_policy": "none"})
+    mocker.patch("services.watchdog.should_delete_torrent", return_value=False)
+    mocker.patch("services.watchdog.should_delete_after_import", return_value=False)
+    torrent_info = {"hash": "zerodry", "name": "Dry", "state": "downloading",
+                    "tags": [], "added_on": time.time() - 7200, "ratio": 0.0,
+                    "num_seeds": 0, "num_peers": 0, "progress": 0.0}
+    watchdog._handle_existing_torrent(db_session, torrent_info)
+    db_session.refresh(dl)
+    assert dl.deleted_at is None
