@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-26
+
 ### Added
 
 - **Manual grab claim for ignored torrents** – an ignored (unmatched) torrent now shows a "Claim matching grab" action in the queue. It re-links the torrent to a matching grab only when that grab's previous owner is already deleted or imported, so two active torrents never share one grab. Useful for redownloads or replacement releases.

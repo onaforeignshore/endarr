@@ -518,7 +518,7 @@ def api_status():
         arr_clients_status.append({"name": name, "connected": connected})
 
     status = {
-        "version": "0.1.9",
+        "version": "0.2.0",
         "download_clients": download_clients_status,
         "arr_clients": arr_clients_status,
         "uptime": uptime_str
