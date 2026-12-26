@@ -111,7 +111,9 @@ problematic_torrents:
   slow_speed_duration: 300                    # e.g., 300 or "5m"
   error_state_enabled: false
   ignored_error_messages: []                  # Error text substrings to ignore (case-insensitive)
+  max_download_time_enabled: false
   max_download_time_hours: 0                  # 0 = disabled
+  zero_progress_timeout_enabled: false
   zero_progress_timeout_hours: 0              # 0 = disabled; deletes torrents stuck at 0% (e.g. fetching metadata)
   search_on_delete: false
   policy_blacklist: false

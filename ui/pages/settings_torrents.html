@@ -141,44 +141,61 @@
     </div>
 </div>
 
-<!-- ARR Overrides Section -->
-<div class="settings-section" aria-labelledby="arr-overrides-heading">
-    <div class="override-header">
-        <h2 id="arr-overrides-heading">ARR Overrides</h2>
-    </div>
-    <p class="section-note">Override the successful torrent settings for specific ARR instances.</p>
-    <div id="arrOverridesList" class="clients-grid" role="list" aria-label="ARR overrides"></div>
-</div>
-
 <!-- Problematic Torrents Section -->
 <div class="settings-section" aria-labelledby="problematic-heading">
     <h2 id="problematic-heading">Problematic Torrents</h2>
     <p class="section-note">Conditions that indicate a torrent is dead, stalled, or unwanted.</p>
 
     <div class="problematic-grid">
-        <!-- Idle timeout -->
+        <!-- Zero progress timeout -->
         <div class="problematic-cell">
             <div class="checkbox-row">
-                <input type="checkbox" id="enableIdle" data-field="problematic_torrents.idle_enabled">
-                <label for="enableIdle">Idle timeout (no upload activity)</label>
+                <input type="checkbox" id="enableZeroProgress" data-field="problematic_torrents.zero_progress_timeout_enabled">
+                <label for="enableZeroProgress">Zero progress timeout</label>
                 <span class="tooltip"><i class="fas fa-question-circle tooltip-icon" aria-hidden="true"></i>
-                    <span class="tooltip-text" role="tooltip">Delete if no upload activity for this duration (any state).</span>
+                    <span class="tooltip-text" role="tooltip">Delete torrents stuck at 0% progress for too long. Good for torrents stuck on fetching metadata.</span>
                 </span>
             </div>
-            <div class="trigger-fields" id="idleSettings">
+            <div class="trigger-fields" id="zeroProgressSettings">
                 <div class="form-grid">
-                    <label for="problemIdleSeconds">
-                        Idle time
+                    <label for="zeroProgressTimeout">
+                        Timeout
                         <span class="tooltip"><i class="fas fa-question-circle tooltip-icon" aria-hidden="true"></i>
-                            <span class="tooltip-text" role="tooltip">Delete if no upload activity for this duration (0 = disabled).</span>
+                            <span class="tooltip-text" role="tooltip">Delete if stuck at 0% progress for this duration (0 = disabled).</span>
                         </span>
                     </label>
                     <div class="input-wrapper">
-                        <input type="text" id="problemIdleSeconds" data-field="problematic_torrents.idle_seconds" data-numeric-helper data-unit="seconds" data-zero-label="Disabled" value="3600">
-                        <span class="unit-label">seconds</span>
+                        <input type="text" id="zeroProgressTimeout" data-field="problematic_torrents.zero_progress_timeout_hours" data-numeric-helper data-unit="hours" data-zero-label="Disabled" value="0">
+                        <span class="unit-label">hours</span>
                     </div>
                     <div aria-hidden="true"></div>
-                    <div class="error-message" id="problemIdleError" style="display: none;" role="alert"></div>
+                    <div class="error-message" id="zeroProgressTimeoutError" style="display: none;" role="alert"></div>
+                </div>
+            </div>
+        </div>
+        <!-- Maximum download time -->
+        <div class="problematic-cell">
+            <div class="checkbox-row">
+                <input type="checkbox" id="enableMaxDownloadTime" data-field="problematic_torrents.max_download_time_enabled">
+                <label for="enableMaxDownloadTime">Maximum download time</label>
+                <span class="tooltip"><i class="fas fa-question-circle tooltip-icon" aria-hidden="true"></i>
+                    <span class="tooltip-text" role="tooltip">Delete torrent if download exceeds this time.</span>
+                </span>
+            </div>
+            <div class="trigger-fields" id="maxDownloadSettings">
+                <div class="form-grid">
+                    <label for="maxDownloadTime">
+                        Timeout
+                        <span class="tooltip"><i class="fas fa-question-circle tooltip-icon" aria-hidden="true"></i>
+                            <span class="tooltip-text" role="tooltip">Delete if download exceeds this time (0 = disabled).</span>
+                        </span>
+                    </label>
+                    <div class="input-wrapper">
+                        <input type="text" id="maxDownloadTime" data-field="problematic_torrents.max_download_time_hours" data-numeric-helper data-unit="hours" data-zero-label="Disabled" value="0">
+                        <span class="unit-label">hours</span>
+                    </div>
+                    <div aria-hidden="true"></div>
+                    <div class="error-message" id="maxDownloadTimeError" style="display: none;" role="alert"></div>
                 </div>
             </div>
         </div>
@@ -287,6 +304,32 @@
                 </div>
             </div>
         </div>
+        <!-- Idle timeout -->
+        <div class="problematic-cell">
+            <div class="checkbox-row">
+                <input type="checkbox" id="enableIdle" data-field="problematic_torrents.idle_enabled">
+                <label for="enableIdle">Idle timeout (no upload activity)</label>
+                <span class="tooltip"><i class="fas fa-question-circle tooltip-icon" aria-hidden="true"></i>
+                    <span class="tooltip-text" role="tooltip">Delete if no upload activity for this duration (any state).</span>
+                </span>
+            </div>
+            <div class="trigger-fields" id="idleSettings">
+                <div class="form-grid">
+                    <label for="problemIdleSeconds">
+                        Idle time
+                        <span class="tooltip"><i class="fas fa-question-circle tooltip-icon" aria-hidden="true"></i>
+                            <span class="tooltip-text" role="tooltip">Delete if no upload activity for this duration (0 = disabled).</span>
+                        </span>
+                    </label>
+                    <div class="input-wrapper">
+                        <input type="text" id="problemIdleSeconds" data-field="problematic_torrents.idle_seconds" data-numeric-helper data-unit="seconds" data-zero-label="Disabled" value="3600">
+                        <span class="unit-label">seconds</span>
+                    </div>
+                    <div aria-hidden="true"></div>
+                    <div class="error-message" id="problemIdleError" style="display: none;" role="alert"></div>
+                </div>
+            </div>
+        </div>
     </div>
 
     <div class="form-group" style="margin-top: 12px;">
@@ -299,49 +342,14 @@
         <textarea id="ignoredErrorMessages" data-field="problematic_torrents.ignored_error_messages" rows="3" style="width:100%;"></textarea>
     </div>
 
-    <div class="checkbox-row checkbox-row-spaced">
-        <input type="checkbox" id="enableErrorState" data-field="problematic_torrents.error_state_enabled">
-        <label for="enableErrorState">Delete on error state</label>
-        <span class="tooltip"><i class="fas fa-question-circle tooltip-icon" aria-hidden="true"></i>
-            <span class="tooltip-text" role="tooltip">Delete torrent immediately if it enters an error state.</span>
-        </span>
-    </div>
-
-    <!-- Advanced Field -->
-    <div class="advanced-field" style="display: none;">
-        <div class="max-download-group">
-            <div class="form-grid">
-                <label for="maxDownloadTime">
-                    Maximum Download Time
-                    <span class="tooltip"><i class="fas fa-question-circle tooltip-icon" aria-hidden="true"></i>
-                        <span class="tooltip-text" role="tooltip">Delete torrent if download exceeds this time (0 = disabled).</span>
-                    </span>
-                </label>
-                <div class="input-wrapper">
-                    <input type="text" id="maxDownloadTime" data-field="problematic_torrents.max_download_time_hours" data-numeric-helper data-unit="hours" data-zero-label="Disabled" value="0">
-                    <span class="unit-label">hours</span>
-                </div>
-                <div aria-hidden="true"></div>
-                <div class="error-message" id="maxDownloadTimeError" style="display: none;" role="alert"></div>
-            </div>
-            <div class="form-grid">
-                <label for="zeroProgressTimeout">
-                    Zero Progress Timeout
-                    <span class="tooltip"><i class="fas fa-question-circle tooltip-icon" aria-hidden="true"></i>
-                        <span class="tooltip-text" role="tooltip">Delete torrent if it stays at 0% progress for this long (0 = disabled). Good for torrents stuck on fetching metadata.</span>
-                    </span>
-                </label>
-                <div class="input-wrapper">
-                    <input type="text" id="zeroProgressTimeout" data-field="problematic_torrents.zero_progress_timeout_hours" data-numeric-helper data-unit="hours" data-zero-label="Disabled" value="0">
-                    <span class="unit-label">hours</span>
-                </div>
-                <div aria-hidden="true"></div>
-                <div class="error-message" id="zeroProgressTimeoutError" style="display: none;" role="alert"></div>
-            </div>
-        </div>
-    </div>
-
     <div class="form-row-checkboxes" role="group" aria-label="Post-deletion actions">
+        <label class="checkbox-group">
+            <input type="checkbox" id="enableErrorState" data-field="problematic_torrents.error_state_enabled">
+            <span>Delete on error state</span>
+            <span class="tooltip"><i class="fas fa-question-circle tooltip-icon" aria-hidden="true"></i>
+                <span class="tooltip-text">Delete torrent immediately if it enters an error state.</span>
+            </span>
+        </label>
         <label class="checkbox-group">
             <input type="checkbox" id="problemSearchOnDelete" data-field="problematic_torrents.search_on_delete">
             <span>Search for replacement on deletion</span>
@@ -357,6 +365,15 @@
             </span>
         </label>
     </div>
+</div>
+
+<!-- ARR Overrides Section -->
+<div class="settings-section" aria-labelledby="arr-overrides-heading">
+    <div class="override-header">
+        <h2 id="arr-overrides-heading">ARR Overrides</h2>
+    </div>
+    <p class="section-note">Override the successful torrent settings for specific ARR instances.</p>
+    <div id="arrOverridesList" class="clients-grid" role="list" aria-label="ARR overrides"></div>
 </div>
 
 <!-- General Cleanup Section (Advanced) -->

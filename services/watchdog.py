@@ -985,7 +985,8 @@ class Watchdog:
 
         # Maximum Download Time Check
         max_download_hours = problematic_cfg.get("max_download_time_hours", 0)
-        if max_download_hours > 0 and not download.import_completed_at:
+        max_download_enabled = problematic_cfg.get("max_download_time_enabled", max_download_hours > 0)
+        if max_download_enabled and max_download_hours > 0 and not download.import_completed_at:
             added_on = torrent_info.get("added_on", 0)
             if added_on and (time.time() - added_on) > max_download_hours * 3600:
                 tags = normalize_tags(torrent_info.get("tags"))
@@ -1011,7 +1012,8 @@ class Watchdog:
 
         # Zero-progress timeout: catches torrents stuck fetching metadata (0% progress).
         zero_progress_hours = problematic_cfg.get("zero_progress_timeout_hours", 0)
-        if zero_progress_hours > 0 and not download.import_completed_at:
+        zero_progress_enabled = problematic_cfg.get("zero_progress_timeout_enabled", zero_progress_hours > 0)
+        if zero_progress_enabled and zero_progress_hours > 0 and not download.import_completed_at:
             progress = torrent_info.get("progress", 0.0)
             added_on = torrent_info.get("added_on", 0)
             if progress <= 0 and added_on and (time.time() - added_on) > zero_progress_hours * 3600:

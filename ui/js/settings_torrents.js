@@ -35,6 +35,8 @@ export function initTorrentsForm(loadConfig, saveConfig) {
     const uploadAmountInput = document.getElementById('uploadAmount')
     const minSeedersInput = document.getElementById('minSeeders')
     const enableIdle = document.getElementById('enableIdle')
+    const enableMaxDownloadTime = document.getElementById('enableMaxDownloadTime')
+    const enableZeroProgress = document.getElementById('enableZeroProgress')
     const idleSettings = document.getElementById('idleSettings')
     const problemIdleSeconds = document.getElementById('problemIdleSeconds')
     const enableAvailability = document.getElementById('enableAvailability')
@@ -143,6 +145,8 @@ export function initTorrentsForm(loadConfig, saveConfig) {
         enableDisable(enableAvailability, availabilitySettings)
         enableDisable(enableStalled, stalledSettings)
         enableDisable(enableSlowSpeed, slowSpeedSettings)
+        enableDisable(enableMaxDownloadTime, maxDownloadSettings)
+        enableDisable(enableZeroProgress, zeroProgressSettings)
     }
 
     /**
@@ -615,6 +619,8 @@ export function initTorrentsForm(loadConfig, saveConfig) {
         slowSpeedDuration.value = problem.slow_speed_duration || 300
         enableErrorState.checked = problem.error_state_enabled || false
         if (ignoredErrorMessages) ignoredErrorMessages.value = (problem.ignored_error_messages || []).join('\n')
+        if (enableMaxDownloadTime) enableMaxDownloadTime.checked = problem.max_download_time_enabled ?? ((problem.max_download_time_hours || 0) > 0)
+        if (enableZeroProgress) enableZeroProgress.checked = problem.zero_progress_timeout_enabled ?? ((problem.zero_progress_timeout_hours || 0) > 0)
         maxDownloadTime.value = problem.max_download_time_hours || 0
         if (zeroProgressTimeout) zeroProgressTimeout.value = problem.zero_progress_timeout_hours || 0
         problemSearchOnDelete.checked = problem.search_on_delete || false
@@ -680,7 +686,9 @@ export function initTorrentsForm(loadConfig, saveConfig) {
             ignored_error_messages: ignoredErrorMessages
                 ? ignoredErrorMessages.value.split('\n').map((s) => s.trim()).filter(Boolean)
                 : [],
+            max_download_time_enabled: enableMaxDownloadTime?.checked || false,
             max_download_time_hours: parseInt(maxDownloadTime.value, 10) || 0,
+            zero_progress_timeout_enabled: enableZeroProgress?.checked || false,
             zero_progress_timeout_hours: parseInt(zeroProgressTimeout?.value, 10) || 0,
         }
         const problematicErrors = validateProblematicSection(problematicData)
@@ -719,6 +727,8 @@ export function initTorrentsForm(loadConfig, saveConfig) {
     enableAvailability.addEventListener('change', toggleProblematicFields)
     enableStalled.addEventListener('change', toggleProblematicFields)
     enableSlowSpeed.addEventListener('change', toggleProblematicFields)
+    if (enableMaxDownloadTime) enableMaxDownloadTime.addEventListener('change', toggleProblematicFields)
+    if (enableZeroProgress) enableZeroProgress.addEventListener('change', toggleProblematicFields)
 
     // Toolbar initialisation
     const toolbar = new SettingsToolbar({

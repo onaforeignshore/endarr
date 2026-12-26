@@ -585,7 +585,8 @@ def _validate_arrs_overrides(original: dict, merged: dict, issues: List[Validati
                 # Flattened problematic-torrent keys are allowed in overrides.
                 for pkey in ("idle_enabled", "availability_enabled", "stalled_enabled",
                              "slow_speed_enabled", "error_state_enabled", "search_on_delete",
-                             "policy_blacklist"):
+                             "policy_blacklist", "max_download_time_enabled",
+                             "zero_progress_timeout_enabled"):
                     if pkey in override and not isinstance(override[pkey], bool):
                         _add_issue(issues, f"{field_prefix}.{pkey}",
                                    f"Must be a boolean (found {override[pkey]})")

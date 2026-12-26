@@ -310,6 +310,7 @@ textarea:focus {
     align-items: center;
     gap: 8px;
     margin-top: 8px;
+    white-space: nowrap;
 }
 .checkbox-group input {
     width: auto;
