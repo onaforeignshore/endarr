@@ -2,15 +2,38 @@
 const sidebarToggle = document.getElementById('sidebarToggle')
 const sidebarEl = document.querySelector('.sidebar')
 const sidebarOverlay = document.getElementById('sidebarOverlay')
+function isMobileViewport() {
+    return window.innerWidth <= 768
+}
+function syncSidebarA11y() {
+    if (!sidebarEl) return
+    if (isMobileViewport()) {
+        const open = sidebarEl.classList.contains('open')
+        sidebarEl.setAttribute('aria-hidden', open ? 'false' : 'true')
+        if ('inert' in sidebarEl) sidebarEl.inert = !open
+    } else {
+        sidebarEl.removeAttribute('aria-hidden')
+        if ('inert' in sidebarEl) sidebarEl.inert = false
+    }
+}
 function closeSidebar() {
-    if (sidebarEl) sidebarEl.classList.remove('open')
+    if (!sidebarEl) return
+    sidebarEl.classList.remove('open')
     if (sidebarOverlay) sidebarOverlay.classList.remove('visible')
-    if (sidebarToggle) sidebarToggle.setAttribute('aria-expanded', 'false')
+    if (sidebarToggle) {
+        sidebarToggle.setAttribute('aria-expanded', 'false')
+        sidebarToggle.focus()
+    }
+    syncSidebarA11y()
 }
 function openSidebar() {
-    if (sidebarEl) sidebarEl.classList.add('open')
+    if (!sidebarEl) return
+    sidebarEl.classList.add('open')
     if (sidebarOverlay) sidebarOverlay.classList.add('visible')
     if (sidebarToggle) sidebarToggle.setAttribute('aria-expanded', 'true')
+    syncSidebarA11y()
+    const firstItem = sidebarEl.querySelector('.nav-item')
+    if (firstItem) firstItem.focus()
 }
 if (sidebarToggle) {
     sidebarToggle.addEventListener('click', () => {
@@ -23,9 +46,21 @@ if (sidebarOverlay) {
 }
 if (sidebarEl) {
     sidebarEl.addEventListener('click', (e) => {
-        if (window.innerWidth <= 768 && e.target.closest('.nav-item')) closeSidebar()
+        if (isMobileViewport() && e.target.closest('.nav-item')) closeSidebar()
     })
 }
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && isMobileViewport() && sidebarEl && sidebarEl.classList.contains('open')) {
+        closeSidebar()
+    }
+})
+window.addEventListener('resize', () => {
+    if (!isMobileViewport() && sidebarEl && sidebarEl.classList.contains('open')) {
+        closeSidebar()
+    }
+    syncSidebarA11y()
+})
+syncSidebarA11y()
 
 // ui/js/app.js
 import { loadConfig, saveConfig, apiCall } from './config.js'

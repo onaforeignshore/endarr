@@ -21,10 +21,10 @@
     <link rel="manifest" href="/ui/assets/site.webmanifest" />
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
     <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400;14..32,500;14..32,600;14..32,700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/ui/css/style.css?v=2">
+    <link rel="stylesheet" href="/ui/css/style.css">
 </head>
 <body>
-    <div class="sidebar" role="navigation" aria-label="Main navigation">
+    <div id="sidebar" class="sidebar" role="navigation" aria-label="Main navigation">
         <div class="sidebar-header">
             <img src="/ui/assets/images/logo.svg" alt="Endarr" class="sidebar-logo">
         </div>
@@ -54,10 +54,10 @@
             </div>
         </div>
     </div>
-    <div id="sidebarOverlay" class="sidebar-overlay"></div>
+    <div id="sidebarOverlay" class="sidebar-overlay" aria-hidden="true"></div>
     <div class="main" role="main" aria-label="Content">
         <div class="top-bar">
-            <button id="sidebarToggle" class="icon-btn sidebar-toggle" aria-label="Toggle navigation" aria-expanded="false" title="Toggle navigation">
+            <button id="sidebarToggle" class="icon-btn sidebar-toggle" aria-label="Toggle navigation" aria-expanded="false" aria-controls="sidebar" title="Toggle navigation">
                 <i class="fas fa-bars"></i>
             </button>
             <div class="top-bar-right">
