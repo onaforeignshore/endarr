@@ -3,98 +3,90 @@ const sidebarToggle = document.getElementById('sidebarToggle')
 const sidebarEl = document.querySelector('.sidebar')
 const sidebarOverlay = document.getElementById('sidebarOverlay')
 const mainEl = document.querySelector('.main')
-function isMobileViewport() {
+
+function isMobile() {
     return window.innerWidth <= 768
 }
-function syncSidebarA11y() {
-    if (!sidebarEl) return
-    if (isMobileViewport()) {
-        const open = sidebarEl.classList.contains('open')
-        sidebarEl.setAttribute('aria-hidden', open ? 'false' : 'true')
-        if ('inert' in sidebarEl) sidebarEl.inert = !open
-    } else {
-        sidebarEl.removeAttribute('aria-hidden')
-        if ('inert' in sidebarEl) sidebarEl.inert = false
-    }
-}
-function closeSidebar() {
-    if (!sidebarEl) return
-    sidebarEl.classList.remove('open')
-    if (sidebarOverlay) sidebarOverlay.classList.remove('visible')
-    if (mainEl && 'inert' in mainEl) mainEl.inert = false
-    if (sidebarToggle) {
-        sidebarToggle.setAttribute('aria-expanded', 'false')
-        sidebarToggle.focus()
-    }
-    syncSidebarA11y()
-}
-function getSidebarFocusables() {
+
+function sidebarFocusables() {
     if (!sidebarEl) return []
     return Array.from(sidebarEl.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'))
 }
-function openSidebar() {
+
+function setSidebarOpen(open) {
     if (!sidebarEl) return
-    sidebarEl.classList.add('open')
-    if (sidebarOverlay) sidebarOverlay.classList.add('visible')
-    if (sidebarToggle) sidebarToggle.setAttribute('aria-expanded', 'true')
-    if (mainEl && 'inert' in mainEl) mainEl.inert = true
-    syncSidebarA11y()
-    const firstItem = getSidebarFocusables()[0] || sidebarEl.querySelector('.nav-item')
-    if (firstItem) firstItem.focus()
+    sidebarEl.classList.toggle('open', open)
+    if (sidebarOverlay) sidebarOverlay.classList.toggle('visible', open)
+    if (sidebarToggle) sidebarToggle.setAttribute('aria-expanded', String(open))
+    if (mainEl) mainEl.inert = open && isMobile()
+    if (isMobile()) {
+        sidebarEl.setAttribute('aria-hidden', String(!open))
+        sidebarEl.inert = !open
+    } else {
+        sidebarEl.removeAttribute('aria-hidden')
+        sidebarEl.inert = false
+    }
+    const target = open
+        ? (sidebarFocusables()[0] || sidebarEl.querySelector('.nav-item'))
+        : sidebarToggle
+    if (target) target.focus()
 }
+
 if (sidebarToggle) {
     sidebarToggle.addEventListener('click', () => {
-        if (sidebarEl && sidebarEl.classList.contains('open')) closeSidebar()
-        else openSidebar()
+        setSidebarOpen(!sidebarEl.classList.contains('open'))
     })
 }
 if (sidebarOverlay) {
-    sidebarOverlay.addEventListener('click', closeSidebar)
+    sidebarOverlay.addEventListener('click', () => setSidebarOpen(false))
 }
 if (sidebarEl) {
     sidebarEl.addEventListener('click', (e) => {
-        if (isMobileViewport() && e.target.closest('.nav-item')) closeSidebar()
+        if (isMobile() && e.target.closest('.nav-item')) setSidebarOpen(false)
     })
 }
-document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && isMobileViewport() && sidebarEl && sidebarEl.classList.contains('open')) {
-        closeSidebar()
-    }
-})
 
 document.addEventListener('keydown', (e) => {
-    if (!isMobileViewport() || !sidebarEl || !sidebarEl.classList.contains('open')) return
+    if (!isMobile() || !sidebarEl || !sidebarEl.classList.contains('open')) return
+    if (e.key === 'Escape') {
+        setSidebarOpen(false)
+        return
+    }
     if (e.key !== 'Tab') return
-    const focusables = getSidebarFocusables()
-    if (!focusables.length) return
-    const first = focusables[0]
-    const last = focusables[focusables.length - 1]
-    if (e.shiftKey) {
-        if (document.activeElement === first) {
-            e.preventDefault()
-            last.focus()
-        }
-    } else {
-        if (document.activeElement === last) {
-            e.preventDefault()
-            first.focus()
-        }
+    const items = sidebarFocusables()
+    if (!items.length) return
+    const first = items[0]
+    const last = items[items.length - 1]
+    if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault()
+        last.focus()
+    } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault()
+        first.focus()
     }
 })
 
 document.addEventListener('focusin', (e) => {
-    if (!isMobileViewport() || !sidebarEl || !sidebarEl.classList.contains('open')) return
+    if (!isMobile() || !sidebarEl || !sidebarEl.classList.contains('open')) return
     if (sidebarEl.contains(e.target) || e.target === sidebarToggle) return
-    const first = getSidebarFocusables()[0]
+    const first = sidebarFocusables()[0]
     if (first) first.focus()
 })
+
 window.addEventListener('resize', () => {
-    if (!isMobileViewport() && sidebarEl && sidebarEl.classList.contains('open')) {
-        closeSidebar()
+    if (!isMobile() && sidebarEl && sidebarEl.classList.contains('open')) {
+        setSidebarOpen(false)
     }
-    syncSidebarA11y()
+    if (sidebarEl) {
+        if (isMobile()) sidebarEl.setAttribute('aria-hidden', sidebarEl.classList.contains('open') ? 'false' : 'true')
+        else sidebarEl.removeAttribute('aria-hidden')
+    }
 })
-syncSidebarA11y()
+
+if (sidebarEl) {
+    if (isMobile()) sidebarEl.setAttribute('aria-hidden', 'true')
+    else sidebarEl.removeAttribute('aria-hidden')
+}
 
 // ui/js/app.js
 import { loadConfig, saveConfig, apiCall } from './config.js'
