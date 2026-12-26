@@ -225,6 +225,32 @@
                 </div>
             </div>
         </div>
+        <!-- Idle timeout -->
+        <div class="problematic-cell">
+            <div class="checkbox-row">
+                <input type="checkbox" id="enableIdle" data-field="problematic_torrents.idle_enabled">
+                <label for="enableIdle">Idle timeout (no upload activity)</label>
+                <span class="tooltip"><i class="fas fa-question-circle tooltip-icon" aria-hidden="true"></i>
+                    <span class="tooltip-text" role="tooltip">Delete if no upload activity for this duration (any state).</span>
+                </span>
+            </div>
+            <div class="trigger-fields" id="idleSettings">
+                <div class="form-grid">
+                    <label for="problemIdleSeconds">
+                        Idle time
+                        <span class="tooltip"><i class="fas fa-question-circle tooltip-icon" aria-hidden="true"></i>
+                            <span class="tooltip-text" role="tooltip">Delete if no upload activity for this duration (0 = disabled).</span>
+                        </span>
+                    </label>
+                    <div class="input-wrapper">
+                        <input type="text" id="problemIdleSeconds" data-field="problematic_torrents.idle_seconds" data-numeric-helper data-unit="seconds" data-zero-label="Disabled" value="3600">
+                        <span class="unit-label">seconds</span>
+                    </div>
+                    <div aria-hidden="true"></div>
+                    <div class="error-message" id="problemIdleError" style="display: none;" role="alert"></div>
+                </div>
+            </div>
+        </div>
         <!-- Stalled download cleanup -->
         <div class="problematic-cell">
             <div class="checkbox-row">
@@ -301,32 +327,6 @@
                     </div>
                     <div aria-hidden="true"></div>
                     <div class="error-message" id="slowSpeedDurationError" style="display: none;" role="alert"></div>
-                </div>
-            </div>
-        </div>
-        <!-- Idle timeout -->
-        <div class="problematic-cell">
-            <div class="checkbox-row">
-                <input type="checkbox" id="enableIdle" data-field="problematic_torrents.idle_enabled">
-                <label for="enableIdle">Idle timeout (no upload activity)</label>
-                <span class="tooltip"><i class="fas fa-question-circle tooltip-icon" aria-hidden="true"></i>
-                    <span class="tooltip-text" role="tooltip">Delete if no upload activity for this duration (any state).</span>
-                </span>
-            </div>
-            <div class="trigger-fields" id="idleSettings">
-                <div class="form-grid">
-                    <label for="problemIdleSeconds">
-                        Idle time
-                        <span class="tooltip"><i class="fas fa-question-circle tooltip-icon" aria-hidden="true"></i>
-                            <span class="tooltip-text" role="tooltip">Delete if no upload activity for this duration (0 = disabled).</span>
-                        </span>
-                    </label>
-                    <div class="input-wrapper">
-                        <input type="text" id="problemIdleSeconds" data-field="problematic_torrents.idle_seconds" data-numeric-helper data-unit="seconds" data-zero-label="Disabled" value="3600">
-                        <span class="unit-label">seconds</span>
-                    </div>
-                    <div aria-hidden="true"></div>
-                    <div class="error-message" id="problemIdleError" style="display: none;" role="alert"></div>
                 </div>
             </div>
         </div>
