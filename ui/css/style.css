@@ -1388,7 +1388,7 @@ a.action-btn {
     transform: translateX(-50%);
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1200px) {
     .problematic-grid,
     .advanced-two-col {
         grid-template-columns: 1fr;
