@@ -432,7 +432,8 @@ def _validate_problematic(original: dict, merged: dict, issues: List[ValidationI
             if not _validate_positive_float(value):
                 _add_issue(issues, field, f"Must be between 0 and 1 (found {value})")
         elif key in ("idle_seconds", "availability_seconds", "stalled_min_age",
-                     "slow_speed_kb", "slow_speed_duration", "max_download_time_hours"):
+                     "slow_speed_kb", "slow_speed_duration", "max_download_time_hours",
+                     "zero_progress_timeout_hours"):
             if not _validate_positive_int(value):
                 _add_issue(issues, field, f"Must be a non-negative integer (found {value})")
         elif key == "ignored_error_messages":
@@ -590,7 +591,7 @@ def _validate_arrs_overrides(original: dict, merged: dict, issues: List[Validati
                                    f"Must be a boolean (found {override[pkey]})")
                 for pkey in ("idle_seconds", "availability_seconds", "stalled_min_age",
                              "slow_speed_kb", "slow_speed_duration", "max_download_time_hours",
-                             "stalled_strike_threshold"):
+                             "zero_progress_timeout_hours", "stalled_strike_threshold"):
                     if pkey in override and not _validate_positive_int(override[pkey]):
                         _add_issue(issues, f"{field_prefix}.{pkey}",
                                    f"Must be a non-negative integer (found {override[pkey]})")

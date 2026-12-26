@@ -1009,6 +1009,33 @@ class Watchdog:
                 db.commit()
                 return
 
+        # Zero-progress timeout: catches torrents stuck fetching metadata (0% progress).
+        zero_progress_hours = problematic_cfg.get("zero_progress_timeout_hours", 0)
+        if zero_progress_hours > 0 and not download.import_completed_at:
+            progress = torrent_info.get("progress", 0.0)
+            added_on = torrent_info.get("added_on", 0)
+            if progress <= 0 and added_on and (time.time() - added_on) > zero_progress_hours * 3600:
+                tags = normalize_tags(torrent_info.get("tags"))
+                cat = download.category or ""
+                if is_protected(self.config, tags, cat, ""):
+                    self.logger.info("{bold}Watchdog{reset} Skipping zero-progress deletion of protected torrent {cyan}%s{reset}", name)
+                    db.commit()
+                    return
+                if not self._delete_allowed(name):
+                    db.commit()
+                    return
+                if self._dry_run(name, "zero_progress"):
+                    self._record_deletion()
+                    db.commit()
+                    return
+                self.download_client.delete_torrent(torrent_hash, delete_files=True)
+                self._record_deletion()
+                download.deleted_at = time.time()
+                download.delete_reason = "zero_progress"
+                self.logger.info("{bold}Watchdog{reset} Deleted torrent {cyan}%s{reset} after %d hours with zero progress", name, zero_progress_hours)
+                db.commit()
+                return
+
         # Problematic idle timeout (no upload activity)
         if self._check_problematic_idle(torrent_info, download, db, arr_id=arr_id):
             return

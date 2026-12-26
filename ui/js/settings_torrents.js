@@ -51,6 +51,7 @@ export function initTorrentsForm(loadConfig, saveConfig) {
     const enableErrorState = document.getElementById('enableErrorState')
     const ignoredErrorMessages = document.getElementById('ignoredErrorMessages')
     const maxDownloadTime = document.getElementById('maxDownloadTime')
+    const zeroProgressTimeout = document.getElementById('zeroProgressTimeout')
     const torrentAgeDays = document.getElementById('torrentAgeDays')
     const problemSearchOnDelete = document.getElementById('problemSearchOnDelete')
     const problemPolicyBlacklist = document.getElementById('problemPolicyBlacklist')
@@ -339,6 +340,7 @@ export function initTorrentsForm(loadConfig, saveConfig) {
                     <label for="modalOverrideErrorState">Error state enabled</label>
                 </div>
                 <div class="form-row"><label for="modalOverrideMaxDownloadTime">Max download time hours</label><input type="number" id="modalOverrideMaxDownloadTime" value="${override?.max_download_time_hours ?? ''}"></div>
+                <div class="form-row"><label for="modalOverrideZeroProgressTimeout">Zero progress timeout hours</label><input type="number" id="modalOverrideZeroProgressTimeout" value="${override?.zero_progress_timeout_hours ?? ''}"></div>
                 <div class="checkbox-row checkbox-row-spaced">
                     <input type="checkbox" id="modalOverrideSearchOnDelete" ${override?.search_on_delete ? 'checked' : ''}>
                     <label for="modalOverrideSearchOnDelete">Search on delete</label>
@@ -486,6 +488,7 @@ export function initTorrentsForm(loadConfig, saveConfig) {
                         setNum('modalOverrideSlowDuration', 'slow_speed_duration')
                         setBool('modalOverrideErrorState', 'error_state_enabled')
                         setNum('modalOverrideMaxDownloadTime', 'max_download_time_hours')
+                        setNum('modalOverrideZeroProgressTimeout', 'zero_progress_timeout_hours')
                         setBool('modalOverrideSearchOnDelete', 'search_on_delete')
                         setBool('modalOverridePolicyBlacklist', 'policy_blacklist')
                         if (isEdit) arrOverrides[editingIndex] = newOverride
@@ -613,6 +616,7 @@ export function initTorrentsForm(loadConfig, saveConfig) {
         enableErrorState.checked = problem.error_state_enabled || false
         if (ignoredErrorMessages) ignoredErrorMessages.value = (problem.ignored_error_messages || []).join('\n')
         maxDownloadTime.value = problem.max_download_time_hours || 0
+        if (zeroProgressTimeout) zeroProgressTimeout.value = problem.zero_progress_timeout_hours || 0
         problemSearchOnDelete.checked = problem.search_on_delete || false
         problemPolicyBlacklist.checked = problem.policy_blacklist || false
         toggleProblematicFields()
@@ -677,6 +681,7 @@ export function initTorrentsForm(loadConfig, saveConfig) {
                 ? ignoredErrorMessages.value.split('\n').map((s) => s.trim()).filter(Boolean)
                 : [],
             max_download_time_hours: parseInt(maxDownloadTime.value, 10) || 0,
+            zero_progress_timeout_hours: parseInt(zeroProgressTimeout?.value, 10) || 0,
         }
         const problematicErrors = validateProblematicSection(problematicData)
         if (problematicErrors.length) errors.push(...problematicErrors)

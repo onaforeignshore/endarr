@@ -171,6 +171,12 @@ export function validateProblematicSection(problematic) {
             validator: (v) =>
                 validatePositiveInt(v, 'problematic_torrents.max_download_time_hours'),
         },
+        {
+            field: 'problematic_torrents.zero_progress_timeout_hours',
+            value: problematic.zero_progress_timeout_hours,
+            validator: (v) =>
+                validatePositiveInt(v, 'problematic_torrents.zero_progress_timeout_hours'),
+        },
     ]
 
     checks.forEach(({ field, value, validator }) => {
