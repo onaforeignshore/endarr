@@ -1964,26 +1964,38 @@ a.action-btn {
     border-radius: 4px;
 }
 
+.sidebar-toggle {
+    display: none;
+    margin-right: auto;
+}
+
 /* ============================================================
    RESPONSIVE
    ============================================================ */
 @media (max-width: 768px) {
-    .sidebar {
-        width: 80px;
+    .top-bar {
+        justify-content: space-between;
     }
-    .sidebar-header h1,
-    .sidebar-header p,
-    .nav-item span,
-    .nav-item.sub-item span {
-        display: none;
-    }
-    .nav-item {
+    .sidebar-toggle {
+        display: inline-flex;
+        align-items: center;
         justify-content: center;
-        padding: 12px;
     }
-    .nav-item i {
-        font-size: 1.2rem;
-        width: auto;
+    .sidebar {
+        position: fixed;
+        top: 0;
+        left: 0;
+        bottom: 0;
+        z-index: 1000;
+        transform: translateX(-100%);
+        transition: transform 0.2s ease;
+        width: 230px;
+    }
+    .sidebar.open {
+        transform: translateX(0);
+    }
+    .sidebar-overlay.visible {
+        display: block;
     }
     .dashboard-grid {
         grid-template-columns: 1fr;
@@ -1992,6 +2004,14 @@ a.action-btn {
     .system-status-columns {
         grid-template-columns: 1fr;
     }
+}
+
+.sidebar-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.5);
+    z-index: 999;
 }
 /* Remove spinners from number inputs */
 input[type='number']::-webkit-outer-spin-button,

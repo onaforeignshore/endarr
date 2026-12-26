@@ -21,7 +21,7 @@
     <link rel="manifest" href="/ui/assets/site.webmanifest" />
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
     <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400;14..32,500;14..32,600;14..32,700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="/ui/css/style.css">
+    <link rel="stylesheet" href="/ui/css/style.css?v=2">
 </head>
 <body>
     <div class="sidebar" role="navigation" aria-label="Main navigation">
@@ -54,8 +54,12 @@
             </div>
         </div>
     </div>
+    <div id="sidebarOverlay" class="sidebar-overlay"></div>
     <div class="main" role="main" aria-label="Content">
         <div class="top-bar">
+            <button id="sidebarToggle" class="icon-btn sidebar-toggle" aria-label="Toggle navigation" aria-expanded="false" title="Toggle navigation">
+                <i class="fas fa-bars"></i>
+            </button>
             <div class="top-bar-right">
                 <i class="fas fa-moon" id="themeToggle" role="button" tabindex="0" aria-label="Toggle theme" title="Toggle light/dark theme"></i>
                 <button id="menuBtn" class="icon-btn" aria-label="Menu" aria-haspopup="menu" aria-expanded="false" title="Application menu">

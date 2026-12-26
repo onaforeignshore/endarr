@@ -1,3 +1,32 @@
+// Mobile sidebar drawer
+const sidebarToggle = document.getElementById('sidebarToggle')
+const sidebarEl = document.querySelector('.sidebar')
+const sidebarOverlay = document.getElementById('sidebarOverlay')
+function closeSidebar() {
+    if (sidebarEl) sidebarEl.classList.remove('open')
+    if (sidebarOverlay) sidebarOverlay.classList.remove('visible')
+    if (sidebarToggle) sidebarToggle.setAttribute('aria-expanded', 'false')
+}
+function openSidebar() {
+    if (sidebarEl) sidebarEl.classList.add('open')
+    if (sidebarOverlay) sidebarOverlay.classList.add('visible')
+    if (sidebarToggle) sidebarToggle.setAttribute('aria-expanded', 'true')
+}
+if (sidebarToggle) {
+    sidebarToggle.addEventListener('click', () => {
+        if (sidebarEl && sidebarEl.classList.contains('open')) closeSidebar()
+        else openSidebar()
+    })
+}
+if (sidebarOverlay) {
+    sidebarOverlay.addEventListener('click', closeSidebar)
+}
+if (sidebarEl) {
+    sidebarEl.addEventListener('click', (e) => {
+        if (window.innerWidth <= 768 && e.target.closest('.nav-item')) closeSidebar()
+    })
+}
+
 // ui/js/app.js
 import { loadConfig, saveConfig, apiCall } from './config.js'
 import { initDashboard } from './dashboard.js'
