@@ -271,7 +271,7 @@ class Watchdog:
                         db.commit()
                     else:
                         self._handle_existing_torrent(db, t)
-                except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SQLAlchemyError) as e:
+                except Exception as e:
                     self.logger.exception(
                         "{bold}Watchdog{reset} Error processing torrent %s: %s",
                         torrent_hash, e
