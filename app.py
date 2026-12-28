@@ -1961,6 +1961,12 @@ def api_config_restore():
         # Atomic replace so a partial write cannot leave a broken config.
         os.replace(tmp_path, config_path)
         tmp_path = None
+
+        # Reload the in-memory config and watchdogs so restored settings apply now.
+        new_config = load_config(config_path)
+        app.config["ENDARR_CONFIG"] = new_config
+        for w in watchdogs:
+            w.config = new_config
         return jsonify({"status": "ok", "message": "Config restored successfully."})
     except (OSError, RuntimeError, yaml.YAMLError, ValueError) as e:
         logger.exception("Config restore failed: %s", e)
