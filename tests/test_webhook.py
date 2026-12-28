@@ -444,3 +444,31 @@ def test_webhook_scan_skips_when_scan_in_progress(client, db_session, mocker):
         impl.assert_not_called()
     finally:
         watchdog._scan_lock.release()
+
+
+def test_webhook_scan_disabled_by_config(client, db_session, mocker):
+    mock_watchdog = mocker.Mock()
+    mock_watchdog.client_id = None
+    mock_watchdog.name = "w1"
+
+    class SyncThread:
+        def __init__(self, target=None, args=(), daemon=None):
+            self.target = target
+            self.args = args or ()
+
+        def start(self):
+            if self.target:
+                self.target(*self.args)
+
+    mocker.patch("webhook.arr_handler.threading.Thread", SyncThread)
+    client.application.config["WATCHDOGS"] = [mock_watchdog]
+    client.application.config["ENDARR_CONFIG"] = {"webhook_key": "testkey", "webhook_driven_scans": False}
+
+    payload = {
+        "eventType": "Grab",
+        "movie": {"id": 123, "title": "Test Movie"},
+        "release": {"releaseTitle": "Test.Movie.2024.1080p", "quality": "WEBDL-1080p"},
+    }
+    resp = client.post("/arr?apikey=testkey", json=payload)
+    assert resp.status_code == 200
+    mock_watchdog._cycle.assert_not_called()

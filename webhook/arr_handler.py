@@ -424,6 +424,9 @@ def _trigger_watchdog_scan(client_id: Optional[str] = None) -> None:
     """
     from flask import current_app
 
+    config = current_app.config.get("ENDARR_CONFIG", {}) or {}
+    if not config.get("webhook_driven_scans", True):
+        return
     watchdogs = current_app.config.get("WATCHDOGS", []) or []
     targets = []
     if client_id:

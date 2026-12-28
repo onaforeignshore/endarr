@@ -92,6 +92,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "prefetch_max_workers": 8,
     "stalled_import_hours": 24,
     "dry_run": False,
+    "webhook_driven_scans": True,
     "dry_run_track_state": False,
     "max_deletable_percentage": 0,
 }
