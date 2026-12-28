@@ -150,6 +150,59 @@ def ensure_webhook_key(cfg: dict[str, Any], cfg_path: str) -> str:
     return generated_key
 
 
+def _load_arr_clients(config):
+    """Build Arr clients from config and return (clients, names) dicts."""
+    arr_clients = {}
+    arr_names = {}
+    for arr in config.get("arrs", []):
+        if not arr.get("enabled", True):
+            logger.info("{bold}ArrClient{reset} Skipping disabled {cyan}%s{reset}", arr.get("name"))
+            continue
+        arr_type = arr.get("type")
+        url = arr.get("url")
+        api_key = arr.get("api_key")
+        if url and api_key:
+            _retry = config.get("retry", {}) or {}
+            if arr_type == "sonarr":
+                arr_client = SonarrClient(url, api_key,
+                                         retry_retries=_retry.get("arr_retries", 3),
+                                         retry_base_delay=_retry.get("arr_base_delay", 0.5),
+                                         retry_factor=_retry.get("arr_factor", 2.0),
+                                         rate_limit_rps=_retry.get("arr_rate_limit_rps", 0.0))
+            elif arr_type == "radarr":
+                arr_client = RadarrClient(url, api_key,
+                                         retry_retries=_retry.get("arr_retries", 3),
+                                         retry_base_delay=_retry.get("arr_base_delay", 0.5),
+                                         retry_factor=_retry.get("arr_factor", 2.0),
+                                         rate_limit_rps=_retry.get("arr_rate_limit_rps", 0.0))
+            elif arr_type == "lidarr":
+                arr_client = LidarrClient(url, api_key,
+                                         retry_retries=_retry.get("arr_retries", 3),
+                                         retry_base_delay=_retry.get("arr_base_delay", 0.5),
+                                         retry_factor=_retry.get("arr_factor", 2.0),
+                                         rate_limit_rps=_retry.get("arr_rate_limit_rps", 0.0))
+            else:
+                continue
+            client_id = arr["id"]
+            if hasattr(arr_client, "detect_api_version"):
+                try:
+                    detected = arr_client.detect_api_version()
+                    logger.info("{bold}ArrClient{reset} Detected {cyan}%s{reset} API version {cyan}%s{reset}",
+                                arr.get("name", client_id), detected)
+                except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, xmlrpc.client.Fault, xmlrpc.client.ProtocolError, FailedToReconnectException) as e:  # pragma: no cover - defensive
+                    logger.warning("{bold}ArrClient{reset} API version detection failed for {cyan}%s{reset}: %s",
+                                   arr.get("name", client_id), e)
+            arr_client._arr_type = arr_type
+            arr_clients[client_id] = arr_client
+            arr_names[client_id] = arr.get("name", client_id)
+            logger.info("{bold}ArrClient{reset} Initialized {cyan}%s{reset} client for {cyan}%s{reset}",
+                       arr.get("name"), url)
+        else:
+            logger.warning("{bold}ArrClient{reset} Missing url or api_key for {cyan}%s{reset}, skipping",
+                           arr.get("name"))
+    return arr_clients, arr_names
+
+
 init_db()
 logger.info("{bold}Database{reset} Initialized")
 
@@ -163,55 +216,9 @@ if not webhook_key:
 # -----------------------------------------------------------------------------
 # Load ARR clients
 # -----------------------------------------------------------------------------
-app.config["ARR_CLIENTS"] = {}
-app.config["ARR_CLIENT_NAMES"] = {}
-arrs_config = config.get("arrs", [])
-for arr in arrs_config:
-    if not arr.get("enabled", True):
-        logger.info("{bold}ArrClient{reset} Skipping disabled {cyan}%s{reset}", arr.get("name"))
-        continue
-    arr_type = arr.get("type")
-    url = arr.get("url")
-    api_key = arr.get("api_key")
-    if url and api_key:
-        _retry = config.get("retry", {}) or {}
-        if arr_type == "sonarr":
-            arr_client = SonarrClient(url, api_key,
-                                     retry_retries=_retry.get("arr_retries", 3),
-                                     retry_base_delay=_retry.get("arr_base_delay", 0.5),
-                                     retry_factor=_retry.get("arr_factor", 2.0),
-                                     rate_limit_rps=_retry.get("arr_rate_limit_rps", 0.0))
-        elif arr_type == "radarr":
-            arr_client = RadarrClient(url, api_key,
-                                     retry_retries=_retry.get("arr_retries", 3),
-                                     retry_base_delay=_retry.get("arr_base_delay", 0.5),
-                                     retry_factor=_retry.get("arr_factor", 2.0),
-                                     rate_limit_rps=_retry.get("arr_rate_limit_rps", 0.0))
-        elif arr_type == "lidarr":
-            arr_client = LidarrClient(url, api_key,
-                                     retry_retries=_retry.get("arr_retries", 3),
-                                     retry_base_delay=_retry.get("arr_base_delay", 0.5),
-                                     retry_factor=_retry.get("arr_factor", 2.0),
-                                     rate_limit_rps=_retry.get("arr_rate_limit_rps", 0.0))
-        else:
-            continue
-        client_id = arr["id"]
-        if hasattr(arr_client, "detect_api_version"):
-            try:
-                detected = arr_client.detect_api_version()
-                logger.info("{bold}ArrClient{reset} Detected {cyan}%s{reset} API version {cyan}%s{reset}",
-                            arr.get("name", client_id), detected)
-            except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, xmlrpc.client.Fault, xmlrpc.client.ProtocolError, FailedToReconnectException) as e:  # pragma: no cover - defensive
-                logger.warning("{bold}ArrClient{reset} API version detection failed for {cyan}%s{reset}: %s",
-                               arr.get("name", client_id), e)
-        arr_client._arr_type = arr_type
-        app.config["ARR_CLIENTS"][client_id] = arr_client
-        app.config["ARR_CLIENT_NAMES"][client_id] = arr.get("name", client_id)
-        logger.info("{bold}ArrClient{reset} Initialized {cyan}%s{reset} client for {cyan}%s{reset}",
-                   arr.get("name"), url)
-    else:
-        logger.warning("{bold}ArrClient{reset} Missing url or api_key for {cyan}%s{reset}, skipping",
-                       arr.get("name"))
+arr_clients, arr_names = _load_arr_clients(config)
+app.config["ARR_CLIENTS"] = arr_clients
+app.config["ARR_CLIENT_NAMES"] = arr_names
 
 # -----------------------------------------------------------------------------
 # Download clients and watchdogs
@@ -1966,6 +1973,9 @@ def api_config_restore():
         # Reload the in-memory config and watchdogs so restored settings apply now.
         new_config = load_config(config_path)
         app.config["ENDARR_CONFIG"] = new_config
+        new_arr_clients, new_arr_names = _load_arr_clients(new_config)
+        app.config["ARR_CLIENTS"] = new_arr_clients
+        app.config["ARR_CLIENT_NAMES"] = new_arr_names
         watchdog_cfg = new_config.get("watchdog", {}) or {}
         try:
             global_interval = int(watchdog_cfg.get("interval_seconds", 900))
@@ -1974,6 +1984,7 @@ def api_config_restore():
         download_clients_cfg = new_config.get("download_clients", []) or []
         for w in watchdogs:
             w.config = new_config
+            w.arr_clients = new_arr_clients
             client_cfg = None
             for c in download_clients_cfg:
                 if c.get("name") == getattr(w, "name", None) or c.get("id") == getattr(w, "client_id", None):
