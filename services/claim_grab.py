@@ -55,7 +55,7 @@ def _get_cached_arr_queue(client) -> list:
         return entry[1]
     try:
         records = client.get_queue() or []
-    except Exception:
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError):
         records = []
     _arr_queue_cache[key] = (now, records)
     return records
