@@ -88,6 +88,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "log_level": "INFO",
     },
     "pending_imports_cleanup_hours": 1,
+    "stalled_import_hours": 24,
     "dry_run": False,
     "dry_run_track_state": False,
     "max_deletable_percentage": 0,

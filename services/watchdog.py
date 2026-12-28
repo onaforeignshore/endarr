@@ -81,6 +81,7 @@ class Watchdog:
         self._tracker_cache = {}
         self._deletions_this_cycle = 0
         self._dry_run_pending = []
+        self._stalled_imports = []
         self.last_cycle_seconds = None
         self.last_prefetch_ms = None
         self._max_deletions_this_cycle = 0
@@ -258,6 +259,7 @@ class Watchdog:
             self._max_deletions_this_cycle = max(1, math.ceil(total * pct / 100.0))
         self._deletions_this_cycle = 0
         self._dry_run_pending = []
+        self._stalled_imports = []
 
         self._prefetch_client_data(torrents)
 
@@ -816,6 +818,17 @@ class Watchdog:
         download = db.query(Download).filter(Download.hash == torrent_hash).first()
         if not download:
             return
+
+        stalled_hours = self.config.get("stalled_import_hours", 0) or 0
+        if (stalled_hours > 0 and download.import_completed_at is None
+                and (download.added_to_client_at or 0)
+                and time.time() - (download.added_to_client_at or 0) > stalled_hours * 3600):
+            self.logger.warning(
+                "{bold}Watchdog{reset} Stalled import detected for {cyan}%s{reset}", name
+            )
+            entry = {"hash": torrent_hash, "name": name}
+            if entry not in self._stalled_imports:
+                self._stalled_imports.append(entry)
 
         arr_id = None
         if download.grab_id:

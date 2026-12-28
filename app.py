@@ -1780,6 +1780,19 @@ def api_dry_run_pending():
         })
     return jsonify({"watchdogs": result}), 200
 
+@app.route("/api/v1/stalled_imports", methods=["GET"])
+@require_apikey
+def api_stalled_imports():
+    """Return torrents with stalled imports."""
+    result = []
+    for w in watchdogs:
+        result.append({
+            "name": w.name,
+            "client_id": getattr(w, "client_id", None),
+            "stalled": getattr(w, "_stalled_imports", []),
+        })
+    return jsonify({"watchdogs": result}), 200
+
 @app.route("/api/v1/deletions", methods=["GET"])
 @require_apikey
 def api_deletions():
