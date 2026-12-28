@@ -214,24 +214,22 @@ class Watchdog:
         self._tracker_cache = {}
         hashes = [t.get("hash") for t in torrents if t.get("hash")]
         if hashes:
-            def fetch_files(h):
+            def fetch_all(h):
                 try:
-                    return h, (True, self.download_client.get_torrent_files(h))
+                    files = (True, self.download_client.get_torrent_files(h))
                 except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as exc:
-                    return h, (False, exc)
-
-            def fetch_trackers(h):
+                    files = (False, exc)
                 try:
-                    return h, (True, self.download_client.get_torrent_trackers(h))
+                    trackers = (True, self.download_client.get_torrent_trackers(h))
                 except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as exc:
-                    return h, (False, exc)
+                    trackers = (False, exc)
+                return h, files, trackers
 
             max_workers = min(8, len(hashes))
             with ThreadPoolExecutor(max_workers=max_workers) as executor:
-                for h, result in executor.map(fetch_files, hashes):
-                    self._file_cache[h] = result
-                for h, result in executor.map(fetch_trackers, hashes):
-                    self._tracker_cache[h] = result
+                for h, files, trackers in executor.map(fetch_all, hashes):
+                    self._file_cache[h] = files
+                    self._tracker_cache[h] = trackers
 
         db = SessionLocal()
         try:
