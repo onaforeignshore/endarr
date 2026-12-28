@@ -3,6 +3,7 @@
 import logging
 import re
 import threading
+from concurrent.futures import ThreadPoolExecutor
 import time
 from typing import Any, Dict, List, Optional
 
@@ -70,6 +71,8 @@ class Watchdog:
         self.name = name
         self.client_id = client_id
         self._cycle_grabs = None
+        self._file_cache = {}
+        self._tracker_cache = {}
         self._deletions_this_cycle = 0
         self._max_deletions_this_cycle = 0
         self._stop_event = threading.Event()
@@ -128,6 +131,36 @@ class Watchdog:
         """Increment the per-cycle deletion counter."""
         self._deletions_this_cycle += 1
 
+    def _cached_get_torrent_files(self, torrent_hash: str):
+        """Return prefetched file list, or fetch (and cache) on demand."""
+        if torrent_hash in self._file_cache:
+            ok, value = self._file_cache[torrent_hash]
+            if ok:
+                return value
+            raise value
+        try:
+            value = self.download_client.get_torrent_files(torrent_hash)
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as exc:
+            self._file_cache[torrent_hash] = (False, exc)
+            raise
+        self._file_cache[torrent_hash] = (True, value)
+        return value
+
+    def _cached_get_torrent_trackers(self, torrent_hash: str):
+        """Return prefetched tracker list, or fetch (and cache) on demand."""
+        if torrent_hash in self._tracker_cache:
+            ok, value = self._tracker_cache[torrent_hash]
+            if ok:
+                return value
+            raise value
+        try:
+            value = self.download_client.get_torrent_trackers(torrent_hash)
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as exc:
+            self._tracker_cache[torrent_hash] = (False, exc)
+            raise
+        self._tracker_cache[torrent_hash] = (True, value)
+        return value
+
     def _get_cycle_grabs(self, db) -> List[Grab]:
         """Return grabs cached for the current cycle, or fetch from db if not cached.
 
@@ -175,6 +208,31 @@ class Watchdog:
             import math
             self._max_deletions_this_cycle = max(1, math.ceil(total * pct / 100.0))
         self._deletions_this_cycle = 0
+
+        # Prefetch read-only client data in parallel; DB writes stay single-threaded.
+        self._file_cache = {}
+        self._tracker_cache = {}
+        hashes = [t.get("hash") for t in torrents if t.get("hash")]
+        if hashes:
+            def fetch_files(h):
+                try:
+                    return h, (True, self.download_client.get_torrent_files(h))
+                except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as exc:
+                    return h, (False, exc)
+
+            def fetch_trackers(h):
+                try:
+                    return h, (True, self.download_client.get_torrent_trackers(h))
+                except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as exc:
+                    return h, (False, exc)
+
+            max_workers = min(8, len(hashes))
+            with ThreadPoolExecutor(max_workers=max_workers) as executor:
+                for h, result in executor.map(fetch_files, hashes):
+                    self._file_cache[h] = result
+                for h, result in executor.map(fetch_trackers, hashes):
+                    self._tracker_cache[h] = result
+
         db = SessionLocal()
         try:
             # Fetch grabs once per cycle so per-torrent handlers do not each
@@ -665,7 +723,7 @@ class Watchdog:
 
             # File scan for dangerous content
             try:
-                files = self.download_client.get_torrent_files(torrent_hash)
+                files = self._cached_get_torrent_files(torrent_hash)
                 dangerous_exts = self.config.get("dangerous_extensions", [])
                 for f in files:
                     tf = TorrentFile(
@@ -835,7 +893,7 @@ class Watchdog:
                 moved_files_gone = False
                 if import_mode == "auto":
                     try:
-                        files = self.download_client.get_torrent_files(torrent_hash)
+                        files = self._cached_get_torrent_files(torrent_hash)
                         moved_files_gone = isinstance(files, list) and len(files) == 0
                     except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError):
                         moved_files_gone = False
@@ -917,7 +975,7 @@ class Watchdog:
         files_exist = db.query(TorrentFile).filter(TorrentFile.hash == torrent_hash).first()
         if not files_exist or download.dangerous_files == 0:
             try:
-                files = self.download_client.get_torrent_files(torrent_hash)
+                files = self._cached_get_torrent_files(torrent_hash)
                 dangerous_exts = self.config.get("dangerous_extensions", [])
                 if not files_exist:
                     for f in files:
@@ -1052,7 +1110,7 @@ class Watchdog:
         tags = normalize_tags(torrent_info.get("tags"))
         tracker_domain = ""
         try:
-            trackers = self.download_client.get_torrent_trackers(torrent_hash)
+            trackers = self._cached_get_torrent_trackers(torrent_hash)
             if trackers:
                 tracker_url = trackers[0].get("url", "")
                 if tracker_url:
@@ -1147,7 +1205,7 @@ class Watchdog:
         moved_files_gone = False
         if import_mode == "auto" and download.import_completed_at:
             try:
-                files = self.download_client.get_torrent_files(torrent_hash)
+                files = self._cached_get_torrent_files(torrent_hash)
             except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError):
                 files = []
             moved_files_gone = isinstance(files, list) and len(files) == 0
