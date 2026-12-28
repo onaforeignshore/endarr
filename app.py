@@ -1966,8 +1966,26 @@ def api_config_restore():
         # Reload the in-memory config and watchdogs so restored settings apply now.
         new_config = load_config(config_path)
         app.config["ENDARR_CONFIG"] = new_config
+        watchdog_cfg = new_config.get("watchdog", {}) or {}
+        try:
+            global_interval = int(watchdog_cfg.get("interval_seconds", 900))
+        except (TypeError, ValueError):
+            global_interval = 900
+        download_clients_cfg = new_config.get("download_clients", []) or []
         for w in watchdogs:
             w.config = new_config
+            client_cfg = None
+            for c in download_clients_cfg:
+                if c.get("name") == getattr(w, "name", None) or c.get("id") == getattr(w, "client_id", None):
+                    client_cfg = c
+                    break
+            interval = global_interval
+            if client_cfg and client_cfg.get("watchdog_interval") is not None:
+                try:
+                    interval = int(client_cfg.get("watchdog_interval"))
+                except (TypeError, ValueError):
+                    interval = global_interval
+            w.interval = interval
         return jsonify({"status": "ok", "message": "Config restored successfully."})
     except (OSError, RuntimeError, yaml.YAMLError, ValueError) as e:
         logger.exception("Config restore failed: %s", e)
