@@ -1230,3 +1230,55 @@ def test_zero_progress_timeout_deletes_ignored(watchdog, db_session, mocker):
     db_session.refresh(dl)
     assert dl.deleted_at is not None
     assert dl.delete_reason == "zero_progress"
+
+
+def test_prefetch_parallel_populates_cache(watchdog):
+    mock = watchdog.download_client
+    mock.get_torrent_files.side_effect = lambda h: [{"name": h}]
+    mock.get_torrent_trackers.side_effect = lambda h: [{"url": "http://t/" + h}]
+
+    torrents = [{"hash": "h1"}, {"hash": "h2"}]
+    watchdog._prefetch_client_data(torrents)
+
+    assert watchdog._file_cache["h1"] == (True, [{"name": "h1"}])
+    assert watchdog._tracker_cache["h2"] == (True, [{"url": "http://t/h2"}])
+
+    # Cached helper returns without another client call.
+    calls = mock.get_torrent_files.call_count
+    assert watchdog._cached_get_torrent_files("h1") == [{"name": "h1"}]
+    assert mock.get_torrent_files.call_count == calls
+
+
+def test_prefetch_sequential_for_rtorrent_like_client(watchdog):
+    class RTorrentLike:
+        def get_torrent_files(self, h):
+            return [{"name": "f-" + h}]
+
+        def get_torrent_trackers(self, h):
+            return [{"url": "u-" + h}]
+
+    watchdog.download_client = RTorrentLike()
+    torrents = [{"hash": "r1"}]
+    watchdog._prefetch_client_data(torrents)
+
+    assert watchdog._file_cache["r1"] == (True, [{"name": "f-r1"}])
+    assert watchdog._tracker_cache["r1"] == (True, [{"url": "u-r1"}])
+
+
+def test_prefetch_caches_exceptions(watchdog):
+    class Boom(RuntimeError):
+        pass
+
+    mock = watchdog.download_client
+    mock.get_torrent_files.side_effect = Boom("boom")
+    mock.get_torrent_trackers.return_value = []
+
+    torrents = [{"hash": "bad"}]
+    watchdog._prefetch_client_data(torrents)
+
+    ok, exc = watchdog._file_cache["bad"]
+    assert ok is False
+    assert isinstance(exc, Boom)
+
+    with pytest.raises(Boom):
+        watchdog._cached_get_torrent_files("bad")

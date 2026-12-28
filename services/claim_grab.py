@@ -1,6 +1,11 @@
 """Claim-grab helpers."""
 
 import re
+import xmlrpc.client
+try:
+    from deluge_client import FailedToReconnectException
+except Exception:
+    FailedToReconnectException = Exception
 import time
 from typing import Any, Dict, Optional
 
@@ -55,7 +60,7 @@ def _get_cached_arr_queue(client) -> list:
         return entry[1]
     try:
         records = client.get_queue() or []
-    except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError):
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, xmlrpc.client.Fault, xmlrpc.client.ProtocolError, FailedToReconnectException):
         records = []
     _arr_queue_cache[key] = (now, records)
     return records

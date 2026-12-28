@@ -29,6 +29,7 @@ from models.downloads import Download
 from models.grabs import Grab
 from services.arr_client import LidarrClient, RadarrClient, SonarrClient
 from services.deluge import DelugeClient
+from deluge_client import FailedToReconnectException
 from services.download_client import DownloadClient
 from services.flood import FloodClient
 from services.qbittorrent import QBittorrentClient
@@ -197,7 +198,7 @@ for arr in arrs_config:
                 detected = arr_client.detect_api_version()
                 logger.info("{bold}ArrClient{reset} Detected {cyan}%s{reset} API version {cyan}%s{reset}",
                             arr.get("name", client_id), detected)
-            except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as e:  # pragma: no cover - defensive
+            except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, xmlrpc.client.Fault, xmlrpc.client.ProtocolError, FailedToReconnectException) as e:  # pragma: no cover - defensive
                 logger.warning("{bold}ArrClient{reset} API version detection failed for {cyan}%s{reset}: %s",
                                arr.get("name", client_id), e)
         arr_client._arr_type = arr_type
@@ -323,7 +324,7 @@ def start_health_checker() -> None:
                 try:
                     client.get_torrents()
                     app.config['CLIENT_HEALTH'][name] = True
-                except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as e:
+                except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, xmlrpc.client.Fault, xmlrpc.client.ProtocolError, FailedToReconnectException) as e:
                     app.config['CLIENT_HEALTH'][name] = False
                     logger.warning("{bold}HealthChecker{reset} Download client {cyan}%s{reset} unhealthy: %s", name, e)
 
@@ -331,7 +332,7 @@ def start_health_checker() -> None:
             for arr_id, arr_client in app.config['ARR_CLIENTS'].items():
                 try:
                     app.config['ARR_HEALTH'][arr_id] = arr_client.health()
-                except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as e:
+                except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, xmlrpc.client.Fault, xmlrpc.client.ProtocolError, FailedToReconnectException) as e:
                     app.config['ARR_HEALTH'][arr_id] = False
                     logger.warning("{bold}HealthChecker{reset} ARR client {cyan}%s{reset} unhealthy: %s", arr_id, e)
 
@@ -841,7 +842,7 @@ def api_test_arr():
         else:
             logger.warning("{bold}API{reset} {yellow}[FAIL]{reset} Connection to %s at %s failed", arr_type, url)
             return jsonify({"status": "error", "message": "Invalid API key or unreachable"}), 400
-    except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as e:
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, xmlrpc.client.Fault, xmlrpc.client.ProtocolError, FailedToReconnectException) as e:
         logger.exception("{bold}API{reset} {red}[ERROR]{reset} Test connection to %s at %s failed: %s", arr_type, url, e)
         return jsonify({"status": "error", "message": str(e)}), 500
 
@@ -880,7 +881,7 @@ def api_test_download_client():
             if resp2.status_code != 200:
                 return jsonify({"error": "Failed to fetch torrents"}), 400
             return jsonify({"status": "ok"}), 200
-        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as e:
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, xmlrpc.client.Fault, xmlrpc.client.ProtocolError, FailedToReconnectException) as e:
             logger.exception("Test download client failed")
             return jsonify({"error": str(e)}), 400
 
@@ -901,7 +902,7 @@ def api_test_download_client():
             )
             client.get_session()
             return jsonify({"status": "ok"}), 200
-        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as e:
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, xmlrpc.client.Fault, xmlrpc.client.ProtocolError, FailedToReconnectException) as e:
             logger.exception("Test download client failed")
             return jsonify({"error": str(e)}), 400
 
@@ -916,7 +917,7 @@ def api_test_download_client():
             client = DelugeRPCClient(host, port, username, password, timeout=10)
             client.connect()
             return jsonify({"status": "ok"}), 200
-        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as e:
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, xmlrpc.client.Fault, xmlrpc.client.ProtocolError, FailedToReconnectException) as e:
             logger.exception("Test download client failed")
             return jsonify({"error": str(e)}), 400
 
@@ -929,11 +930,10 @@ def api_test_download_client():
         protocol = "https" if use_ssl else "http"
         url = f"{protocol}://{host}:{port}{rpc_path}"
         try:
-            import xmlrpc.client
             server = xmlrpc.client.ServerProxy(url)
             server.system.listMethods()
             return jsonify({"status": "ok"}), 200
-        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as e:
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, xmlrpc.client.Fault, xmlrpc.client.ProtocolError, FailedToReconnectException) as e:
             logger.exception("Test download client failed")
             return jsonify({"error": str(e)}), 400
 
@@ -961,7 +961,7 @@ def api_test_download_client():
             resp2 = session.get(list_url, params=params, auth=(username, password), timeout=10)
             resp2.raise_for_status()
             return jsonify({"status": "ok"}), 200
-        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as e:
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, xmlrpc.client.Fault, xmlrpc.client.ProtocolError, FailedToReconnectException) as e:
             logger.exception("Test download client failed")
             return jsonify({"error": str(e)}), 400
 
@@ -986,7 +986,7 @@ def api_test_download_client():
             torrents_resp = session.get(f"{base_url}/torrents", timeout=10)
             torrents_resp.raise_for_status()
             return jsonify({"status": "ok"}), 200
-        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as e:
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, xmlrpc.client.Fault, xmlrpc.client.ProtocolError, FailedToReconnectException) as e:
             logger.exception("Test download client failed")
             return jsonify({"error": str(e)}), 400
 

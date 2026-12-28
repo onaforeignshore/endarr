@@ -3,6 +3,11 @@
 import logging
 import re
 import threading
+import xmlrpc.client
+try:
+    from deluge_client import FailedToReconnectException
+except Exception:
+    FailedToReconnectException = Exception
 from concurrent.futures import ThreadPoolExecutor
 import time
 from typing import Any, Dict, List, Optional
@@ -131,6 +136,46 @@ class Watchdog:
         """Increment the per-cycle deletion counter."""
         self._deletions_this_cycle += 1
 
+    def _prefetch_client_data(self, torrents: List[Dict[str, Any]]) -> None:
+        """Prefetch read-only client data; DB writes stay single-threaded."""
+        self._file_cache = {}
+        self._tracker_cache = {}
+        hashes = [t.get("hash") for t in torrents if t.get("hash")]
+        if not hashes:
+            return
+
+        def fetch_all(h):
+            try:
+                files = (True, self.download_client.get_torrent_files(h))
+            except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, xmlrpc.client.Fault, xmlrpc.client.ProtocolError, FailedToReconnectException) as exc:
+                files = (False, exc)
+            try:
+                trackers = (True, self.download_client.get_torrent_trackers(h))
+            except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, xmlrpc.client.Fault, xmlrpc.client.ProtocolError, FailedToReconnectException) as exc:
+                trackers = (False, exc)
+            return h, files, trackers
+
+        client_name = type(self.download_client).__name__
+        parallel = "RTorrent" not in client_name and "Deluge" not in client_name
+        started = time.perf_counter()
+        if parallel:
+            max_workers = min(8, len(hashes))
+            with ThreadPoolExecutor(max_workers=max_workers) as executor:
+                for h, files, trackers in executor.map(fetch_all, hashes):
+                    self._file_cache[h] = files
+                    self._tracker_cache[h] = trackers
+        else:
+            for h in hashes:
+                h, files, trackers = fetch_all(h)
+                self._file_cache[h] = files
+                self._tracker_cache[h] = trackers
+        elapsed_ms = (time.perf_counter() - started) * 1000
+        mode = "parallel" if parallel else "sequential"
+        self.logger.info(
+            "{bold}Watchdog{reset} Prefetched files/trackers for {cyan}%d{reset} torrents in {cyan}%.0f ms{reset} (%s)",
+            len(hashes), elapsed_ms, mode,
+        )
+
     def _cached_get_torrent_files(self, torrent_hash: str):
         """Return prefetched file list, or fetch (and cache) on demand."""
         if torrent_hash in self._file_cache:
@@ -140,7 +185,7 @@ class Watchdog:
             raise value
         try:
             value = self.download_client.get_torrent_files(torrent_hash)
-        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as exc:
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, xmlrpc.client.Fault, xmlrpc.client.ProtocolError, FailedToReconnectException) as exc:
             self._file_cache[torrent_hash] = (False, exc)
             raise
         self._file_cache[torrent_hash] = (True, value)
@@ -155,7 +200,7 @@ class Watchdog:
             raise value
         try:
             value = self.download_client.get_torrent_trackers(torrent_hash)
-        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as exc:
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, xmlrpc.client.Fault, xmlrpc.client.ProtocolError, FailedToReconnectException) as exc:
             self._tracker_cache[torrent_hash] = (False, exc)
             raise
         self._tracker_cache[torrent_hash] = (True, value)
@@ -195,7 +240,7 @@ class Watchdog:
                 exceptions=(Exception,), retryable=lambda e: True,
                 sleep=time.sleep,
             )
-        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as e:
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, xmlrpc.client.Fault, xmlrpc.client.ProtocolError, FailedToReconnectException) as e:
             self.logger.warning("{bold}Watchdog{reset} Skipping cycle: download client unreachable: %s", e)
             return
 
@@ -209,42 +254,7 @@ class Watchdog:
             self._max_deletions_this_cycle = max(1, math.ceil(total * pct / 100.0))
         self._deletions_this_cycle = 0
 
-        # Prefetch read-only client data in parallel; DB writes stay single-threaded.
-        self._file_cache = {}
-        self._tracker_cache = {}
-        hashes = [t.get("hash") for t in torrents if t.get("hash")]
-        if hashes:
-            def fetch_all(h):
-                try:
-                    files = (True, self.download_client.get_torrent_files(h))
-                except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as exc:
-                    files = (False, exc)
-                try:
-                    trackers = (True, self.download_client.get_torrent_trackers(h))
-                except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as exc:
-                    trackers = (False, exc)
-                return h, files, trackers
-
-            client_name = type(self.download_client).__name__
-            parallel = "RTorrent" not in client_name and "Deluge" not in client_name
-            started = time.perf_counter()
-            if parallel:
-                max_workers = min(8, len(hashes))
-                with ThreadPoolExecutor(max_workers=max_workers) as executor:
-                    for h, files, trackers in executor.map(fetch_all, hashes):
-                        self._file_cache[h] = files
-                        self._tracker_cache[h] = trackers
-            else:
-                for h in hashes:
-                    h, files, trackers = fetch_all(h)
-                    self._file_cache[h] = files
-                    self._tracker_cache[h] = trackers
-            elapsed_ms = (time.perf_counter() - started) * 1000
-            mode = "parallel" if parallel else "sequential"
-            self.logger.info(
-                "{bold}Watchdog{reset} Prefetched files/trackers for {cyan}%d{reset} torrents in {cyan}%.0f ms{reset} (%s)",
-                len(hashes), elapsed_ms, mode,
-            )
+        self._prefetch_client_data(torrents)
 
         db = SessionLocal()
         try:
@@ -803,7 +813,7 @@ class Watchdog:
             try:
                 self.download_client.delete_torrent(torrent_hash, delete_files=True)
                 self._record_deletion()
-            except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as e:
+            except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, xmlrpc.client.Fault, xmlrpc.client.ProtocolError, FailedToReconnectException) as e:
                 self.logger.debug(
                     "{bold}Watchdog{reset} Could not re-delete malicious torrent {cyan}%s{reset}: %s",
                     name, e,
@@ -908,7 +918,7 @@ class Watchdog:
                     try:
                         files = self._cached_get_torrent_files(torrent_hash)
                         moved_files_gone = isinstance(files, list) and len(files) == 0
-                    except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError):
+                    except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, xmlrpc.client.Fault, xmlrpc.client.ProtocolError, FailedToReconnectException):
                         moved_files_gone = False
                 delete_after_move = (
                     bool(download.import_completed_at)
@@ -929,7 +939,7 @@ class Watchdog:
                         return
                     try:
                         self.download_client.delete_torrent(torrent_hash, delete_files=True)
-                    except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as e:
+                    except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, xmlrpc.client.Fault, xmlrpc.client.ProtocolError, FailedToReconnectException) as e:
                         self.logger.debug(
                             "{bold}Watchdog{reset} Could not delete ignored imported torrent {cyan}%s{reset}: %s",
                             name, e,
@@ -959,7 +969,7 @@ class Watchdog:
                                 return
                             try:
                                 self.download_client.delete_torrent(torrent_hash, delete_files=True)
-                            except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as e:
+                            except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, xmlrpc.client.Fault, xmlrpc.client.ProtocolError, FailedToReconnectException) as e:
                                 self.logger.debug(
                                     "{bold}Watchdog{reset} Could not delete ignored torrent {cyan}%s{reset}: %s",
                                     name, e,
@@ -1052,7 +1062,7 @@ class Watchdog:
             # problem category so the user can inspect it.
             try:
                 self.download_client.set_torrent_category(torrent_hash, "problematic")
-            except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as e:
+            except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, xmlrpc.client.Fault, xmlrpc.client.ProtocolError, FailedToReconnectException) as e:
                 self.logger.debug("{bold}Watchdog{reset} Could not move torrent to problem category: %s", e)
             download.deleted_at = time.time()
             download.delete_reason = "error_state"
@@ -1128,7 +1138,7 @@ class Watchdog:
                 tracker_url = trackers[0].get("url", "")
                 if tracker_url:
                     tracker_domain = extract_domain(tracker_url)
-        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as e:
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, xmlrpc.client.Fault, xmlrpc.client.ProtocolError, FailedToReconnectException) as e:
             self.logger.debug("{bold}Watchdog{reset} Could not fetch trackers for {cyan}%s{reset}: %s", name, e)
 
         protected = is_protected(self.config, tags, download.category, tracker_domain)
@@ -1219,7 +1229,7 @@ class Watchdog:
         if import_mode == "auto" and download.import_completed_at:
             try:
                 files = self._cached_get_torrent_files(torrent_hash)
-            except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError):
+            except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, xmlrpc.client.Fault, xmlrpc.client.ProtocolError, FailedToReconnectException):
                 files = []
             moved_files_gone = isinstance(files, list) and len(files) == 0
 

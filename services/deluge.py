@@ -4,7 +4,7 @@ import logging
 import time
 from typing import Any, Dict, List, Optional
 
-from deluge_client import DelugeRPCClient
+from deluge_client import DelugeRPCClient, FailedToReconnectException
 
 from services.download_client import DownloadClient
 
@@ -56,7 +56,7 @@ class DelugeClient(DownloadClient):
             self._client.connect()
             logger.debug("{bold}Deluge{reset} Connected to {cyan}%s:%d{reset}", self.host, self.port)
             return self._client
-        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as e:
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, FailedToReconnectException) as e:
             logger.error("{bold}Deluge{reset} {red}[ERROR]{reset} Connection failed: %s", e)
             raise
 
@@ -75,7 +75,7 @@ class DelugeClient(DownloadClient):
         ]
         try:
             torrents = client.call("core.get_torrents_status", {}, keys)
-        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError):
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, FailedToReconnectException):
             # 'label' is contributed by the Label plugin. Current Deluge
             # routes unknown keys through the plugin manager and drops them
             # (verified against torrentmanager.separate_keys), but the call
