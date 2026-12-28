@@ -1332,3 +1332,37 @@ def test_dry_run_records_pending_deletion(watchdog):
     watchdog._dry_run_pending = []
     assert watchdog._dry_run("Torrent A", "policy_met") is True
     assert watchdog._dry_run_pending == [{"name": "Torrent A", "reason": "policy_met"}]
+
+
+def test_ignored_torrent_fuzzy_match(watchdog, db_session):
+    grab = Grab(release_title="Movie Name 2024 1080p", arr_name="radarr", grabbed_at=time.time())
+    db_session.add(grab)
+    db_session.commit()
+
+    dl = Download(hash="fuzzy1", ignored=True, name="Movie Name 2024 1080p")
+    db_session.add(dl)
+    db_session.commit()
+
+    torrent_info = {"hash": "fuzzy1", "name": "Movie.Name.2024.1080p.BluRay"}
+    watchdog._handle_existing_torrent(db_session, torrent_info)
+
+    db_session.refresh(dl)
+    assert dl.ignored is False
+    assert dl.grab_id == grab.id
+
+
+def test_ignored_torrent_fuzzy_no_match(watchdog, db_session):
+    grab = Grab(release_title="Movie Name 2024 1080p", arr_name="radarr", grabbed_at=time.time())
+    db_session.add(grab)
+    db_session.commit()
+
+    dl = Download(hash="fuzzy2", ignored=True, name="Movie Name 2024 1080p")
+    db_session.add(dl)
+    db_session.commit()
+
+    torrent_info = {"hash": "fuzzy2", "name": "Completely Different Release 2023"}
+    watchdog._handle_existing_torrent(db_session, torrent_info)
+
+    db_session.refresh(dl)
+    assert dl.ignored is True
+    assert dl.grab_id is None
