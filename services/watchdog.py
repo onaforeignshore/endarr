@@ -499,64 +499,28 @@ class Watchdog:
 
     def _arr_override_for(self, arr_id: Optional[str]) -> Optional[Dict[str, Any]]:
         """Return the per-ARR deletion override for the given arr id, if any."""
-        if not arr_id:
-            return None
-        overrides = (self.config.get("arrs_overrides") or {}).get("deletion") or []
-        for ov in overrides:
-            if ov.get("arr_id") == arr_id or ov.get("arrId") == arr_id:
-                return ov
-        return None
+        from services.watchdog_config import arr_override_for
+        return arr_override_for(self.config, arr_id)
 
     def _problematic_config(self, arr_id: Optional[str] = None) -> Dict[str, Any]:
-        """Return the effective problematic_torrents config for an arr.
+        """Return the effective problematic_torrents config for an arr."""
+        from services.watchdog_config import problematic_config
+        return problematic_config(self.config, arr_id)
 
-        Starts from the global problematic_torrents section and applies any
-        overrides found in the per-ARR deletion override (either as a nested
-        problematic_torrents dict or as flattened keys).
-        """
-        base = dict(self.config.get("problematic_torrents", {}) or {})
-        override = self._arr_override_for(arr_id)
-        if not override:
-            return base
-        nested = override.get("problematic_torrents")
-        if isinstance(nested, dict):
-            base.update(nested)
-        for key, value in override.items():
-            if key in base:
-                base[key] = value
-        return base
     def _ignored_error_filters(self, arr_id: Optional[str] = None) -> List[str]:
-        """Return ignored-error-message filters (lowercased) for an arr.
-
-        A per-ARR override that defines ignored_error_messages wins over the
-        global problematic_torrents value. An override that omits the key
-        falls back to the global list.
-        """
-        override = self._arr_override_for(arr_id)
-        if override is not None and "ignored_error_messages" in override:
-            filters = override.get("ignored_error_messages") or []
-        else:
-            prob = self.config.get("problematic_torrents", {}) or {}
-            filters = prob.get("ignored_error_messages", []) or []
-        return [str(f).lower() for f in filters if str(f).strip()]
+        """Return ignored-error-message filters (lowercased) for an arr."""
+        from services.watchdog_config import ignored_error_filters
+        return ignored_error_filters(self.config, arr_id)
 
     def _torrent_error_text(self, torrent_info: Dict[str, Any]) -> str:
         """Extract a lowercased error message from a torrent_info dict."""
-        for key in ("error_message", "error_string", "msg", "tracker_error", "message"):
-            val = torrent_info.get(key)
-            if val:
-                return str(val).lower()
-        return ""
+        from services.watchdog_config import torrent_error_text
+        return torrent_error_text(torrent_info)
 
     def _is_ignored_error(self, torrent_info: Dict[str, Any], arr_id: Optional[str] = None) -> bool:
         """Return True if the torrent's error text matches an ignored filter."""
-        filters = self._ignored_error_filters(arr_id)
-        if not filters:
-            return False
-        text = self._torrent_error_text(torrent_info)
-        if not text:
-            return False
-        return any(f in text for f in filters)
+        from services.watchdog_config import is_ignored_error
+        return is_ignored_error(self.config, torrent_info, arr_id)
 
     def _handle_new_torrent(self, db, torrent_info: Dict[str, Any]) -> None:
         """Process a torrent that appears for the first time."""
@@ -732,6 +696,7 @@ class Watchdog:
             )
             db.add(download)
             db.commit()
+
 
     def _handle_existing_torrent(self, db, torrent_info: Dict[str, Any]) -> None:
         """Process an already tracked torrent (apply policies, strikes, etc.)."""
