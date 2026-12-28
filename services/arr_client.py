@@ -402,7 +402,7 @@ class SonarrClient(ArrClient):
     def __init__(self, base_url: str, api_key: str, timeout: int = 30,
                  api_version: Optional[str] = None,
                  retry_retries: int = 3, retry_base_delay: float = 0.5,
-                 retry_factor: float = 2.0) -> None:
+                 retry_factor: float = 2.0, rate_limit_rps: float = 0.0) -> None:
         """Initialise Sonarr client.
 
         Args:
@@ -413,11 +413,13 @@ class SonarrClient(ArrClient):
             retry_retries: Number of retry attempts for ArrClient requests.
             retry_base_delay: Base delay in seconds for ArrClient retries.
             retry_factor: Backoff factor for ArrClient retries.
+            rate_limit_rps: Optional requests-per-second limit.
         """
         super().__init__(base_url, api_key, timeout,
                          retry_retries=retry_retries,
                          retry_base_delay=retry_base_delay,
-                         retry_factor=retry_factor)
+                         retry_factor=retry_factor,
+                         rate_limit_rps=rate_limit_rps)
         self._api_version = "/api/v5" if api_version == "v5" else "/api/v3"
 
     def detect_api_version(self) -> str:
@@ -451,12 +453,13 @@ class RadarrClient(ArrClient):
     def __init__(self, base_url: str, api_key: str, timeout: int = 30,
                  api_version: Optional[str] = None,
                  retry_retries: int = 3, retry_base_delay: float = 0.5,
-                 retry_factor: float = 2.0) -> None:
+                 retry_factor: float = 2.0, rate_limit_rps: float = 0.0) -> None:
         """Initialise Radarr client."""
         super().__init__(base_url, api_key, timeout,
                          retry_retries=retry_retries,
                          retry_base_delay=retry_base_delay,
-                         retry_factor=retry_factor)
+                         retry_factor=retry_factor,
+                         rate_limit_rps=rate_limit_rps)
         self._api_version = "/api/v5" if api_version == "v5" else "/api/v3"
 
     def detect_api_version(self) -> str:
@@ -488,10 +491,11 @@ class LidarrClient(ArrClient):
 
     def __init__(self, base_url: str, api_key: str, timeout: int = 30,
                  retry_retries: int = 3, retry_base_delay: float = 0.5,
-                 retry_factor: float = 2.0) -> None:
+                 retry_factor: float = 2.0, rate_limit_rps: float = 0.0) -> None:
         """Initialise Lidarr client."""
         super().__init__(base_url, api_key, timeout,
                          retry_retries=retry_retries,
                          retry_base_delay=retry_base_delay,
-                         retry_factor=retry_factor)
+                         retry_factor=retry_factor,
+                         rate_limit_rps=rate_limit_rps)
         self._api_version = "/api/v1"

@@ -147,3 +147,21 @@ def test_request_does_not_retry_404(sonarr, mocker):
     result = sonarr.get("/system/status")
     assert result is None
     assert sonarr.session.request.call_count == 1
+
+
+def test_rate_limit_sleeps_between_requests(mocker):
+    client = SonarrClient('http://sonarr:8989', 'key', rate_limit_rps=1000.0)
+    mocker.patch.object(client.session, 'request', return_value=make_response(mocker, {}))
+    sleep = mocker.patch('services.arr_client.time.sleep')
+    client.get('/system/status')
+    client.get('/system/status')
+    assert sleep.call_count >= 1
+
+
+def test_rate_limit_disabled_by_default(mocker):
+    client = SonarrClient('http://sonarr:8989', 'key')
+    mocker.patch.object(client.session, 'request', return_value=make_response(mocker, {}))
+    sleep = mocker.patch('services.arr_client.time.sleep')
+    client.get('/system/status')
+    client.get('/system/status')
+    assert sleep.call_count == 0
