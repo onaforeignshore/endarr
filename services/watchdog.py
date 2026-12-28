@@ -258,22 +258,27 @@ class Watchdog:
             # scan the whole grabs table (avoids N+1 queries).
             self._cycle_grabs = db.query(Grab).all()
             known_hashes = {d.hash for d in db.query(Download.hash).all()}
-            # Process each torrent individually, catch errors so stale cleanup still runs
+            # Process each torrent in one transaction; commit once after all.
+            cycle_failed = False
             for t in torrents:
                 torrent_hash = t["hash"]
                 try:
                     if torrent_hash not in known_hashes:
-                        self._handle_new_torrent(db, t)
-                        db.commit()
+                        self._handle_new_torrent_impl(db, t)
                     else:
-                        self._handle_existing_torrent(db, t)
+                        self._handle_existing_torrent_impl(db, t)
                 except Exception as e:
                     self.logger.exception(
                         "{bold}Watchdog{reset} Error processing torrent %s: %s",
                         torrent_hash, e
                     )
                     db.rollback()
+                    cycle_failed = True
                     continue
+            if not cycle_failed:
+                db.commit()
+            else:
+                db.rollback()
 
             # Stale cleanup – mark torrents no longer in client as deleted
             try:
@@ -602,6 +607,16 @@ class Watchdog:
         return is_ignored_error(self.config, torrent_info, arr_id)
 
     def _handle_new_torrent(self, db, torrent_info: Dict[str, Any]) -> None:
+        """Process a new torrent, committing once on success."""
+        try:
+            self._handle_new_torrent_impl(db, torrent_info)
+        except Exception:
+            db.rollback()
+            raise
+        else:
+            db.commit()
+
+    def _handle_new_torrent_impl(self, db, torrent_info: Dict[str, Any]) -> None:
         """Process a torrent that appears for the first time."""
         torrent_hash = torrent_info["hash"]
         name = torrent_info.get("name", "")
