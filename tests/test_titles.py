@@ -38,3 +38,15 @@ def test_space_separated_group_removed():
 
 def test_normal_title_preserved():
     assert n("The Matrix 1999") == "the matrix 1999"
+
+def test_bae_group_removed_space_and_dash():
+    assert n("Married At First Sight S15E14 720p WEB h264 BAE") == \
+        "married at first sight s15e14 720p web h264"
+    assert n("Married At First Sight S15E14 720p WEB h264-BAE") == \
+        "married at first sight s15e14 720p web h264"
+    assert n("Married At First Sight S15E14 720p WEB h264 BAE") == \
+        n("Married At First Sight S15E14 720p WEB h264-BAE")
+
+
+def test_source_token_hulu_preserved():
+    assert "hulu" in n("Movie 2024 720p WEB h264 HULU")

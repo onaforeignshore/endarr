@@ -1212,3 +1212,21 @@ def test_zero_progress_timeout_dry_run(watchdog, db_session, mocker):
     watchdog._handle_existing_torrent(db_session, torrent_info)
     db_session.refresh(dl)
     assert dl.deleted_at is None
+
+
+def test_zero_progress_timeout_deletes_ignored(watchdog, db_session, mocker):
+    """Zero-progress timeout deletes an ignored torrent stuck at 0% progress."""
+    watchdog.config["problematic_torrents"] = {"zero_progress_timeout_hours": 1}
+    dl = Download(hash="ignoredzp", ignored=True, import_completed_at=None,
+                  added_to_client_at=time.time() - 7200, dangerous_files=0)
+    db_session.add(dl)
+    db_session.commit()
+    mocker.patch.object(watchdog.download_client, "delete_torrent")
+    mocker.patch.object(watchdog.download_client, "get_torrent_trackers", return_value=[])
+    torrent_info = {"hash": "ignoredzp", "name": "IgnoredMeta", "state": "downloading",
+                    "tags": [], "added_on": time.time() - 7200, "ratio": 0.0,
+                    "num_seeds": 0, "num_peers": 0, "progress": 0.0}
+    watchdog._handle_existing_torrent(db_session, torrent_info)
+    db_session.refresh(dl)
+    assert dl.deleted_at is not None
+    assert dl.delete_reason == "zero_progress"
