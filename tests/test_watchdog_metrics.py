@@ -38,3 +38,21 @@ def test_watchdog_metrics_empty(api_client, mocker):
     resp = api_client.get("/api/v1/watchdog_metrics?apikey=test-key")
     assert resp.status_code == 200
     assert resp.get_json()["watchdogs"] == []
+
+
+def test_dry_run_pending_endpoint(api_client, mocker):
+    from app import app
+
+    watchdog = mocker.Mock()
+    watchdog.name = "default"
+    watchdog.client_id = "qb_1"
+    watchdog._dry_run_pending = [{"name": "Torrent A", "reason": "policy_met"}]
+
+    mocker.patch("app.watchdogs", [watchdog])
+
+    resp = api_client.get("/api/v1/dry_run_pending?apikey=test-key")
+    assert resp.status_code == 200
+    payload = resp.get_json()
+    assert payload["watchdogs"][0]["pending"] == [
+        {"name": "Torrent A", "reason": "policy_met"}
+    ]

@@ -1325,3 +1325,10 @@ def test_cycle_rolls_back_whole_cycle_on_torrent_failure(watchdog, mocker):
     # Torrent transaction rolled back; only cleanup-related commits remain.
     assert mock_session.commit.call_count == 3
     assert mock_session.rollback.call_count >= 1
+
+
+def test_dry_run_records_pending_deletion(watchdog):
+    watchdog.config["dry_run"] = True
+    watchdog._dry_run_pending = []
+    assert watchdog._dry_run("Torrent A", "policy_met") is True
+    assert watchdog._dry_run_pending == [{"name": "Torrent A", "reason": "policy_met"}]

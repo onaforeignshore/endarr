@@ -1767,6 +1767,19 @@ def api_watchdog_metrics():
         })
     return jsonify({"watchdogs": result}), 200
 
+@app.route("/api/v1/dry_run_pending", methods=["GET"])
+@require_apikey
+def api_dry_run_pending():
+    """Return torrents that would be deleted in dry-run mode."""
+    result = []
+    for w in watchdogs:
+        result.append({
+            "name": w.name,
+            "client_id": getattr(w, "client_id", None),
+            "pending": getattr(w, "_dry_run_pending", []),
+        })
+    return jsonify({"watchdogs": result}), 200
+
 # -----------------------------------------------------------------------------
 # Database backup & restore helpers
 # -----------------------------------------------------------------------------

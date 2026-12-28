@@ -79,6 +79,7 @@ class Watchdog:
         self._file_cache = {}
         self._tracker_cache = {}
         self._deletions_this_cycle = 0
+        self._dry_run_pending = []
         self.last_cycle_seconds = None
         self.last_prefetch_ms = None
         self._max_deletions_this_cycle = 0
@@ -116,6 +117,7 @@ class Watchdog:
             "{bold}Watchdog{reset} DRY RUN: would delete {cyan}%s{reset} (%s)",
             name, reason,
         )
+        self._dry_run_pending.append({"name": name, "reason": reason})
         return True
 
     def _delete_allowed(self, name: str) -> bool:
@@ -254,6 +256,7 @@ class Watchdog:
             import math
             self._max_deletions_this_cycle = max(1, math.ceil(total * pct / 100.0))
         self._deletions_this_cycle = 0
+        self._dry_run_pending = []
 
         self._prefetch_client_data(torrents)
 
