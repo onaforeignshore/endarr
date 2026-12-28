@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-28
+
+### Fixed
+
+- **Zero-progress timeout now covers ignored torrents** – torrents stuck at 0% progress (e.g. fetching metadata) are deleted even when they are ignored/unmatched, instead of being skipped.
+
 ## [0.2.1] - 2026-12-28
 
 ### Fixed

@@ -908,6 +908,39 @@ class Watchdog:
             return
 
         if download.ignored:
+            # Zero-progress timeout also applies to ignored (unmatched) torrents
+            # stuck fetching metadata, so they do not linger in the client.
+            problematic_cfg = self._problematic_config(None)
+            zp_hours = problematic_cfg.get("zero_progress_timeout_hours", 0)
+            zp_enabled = problematic_cfg.get("zero_progress_timeout_enabled", zp_hours > 0)
+            if zp_enabled and zp_hours > 0 and not download.import_completed_at:
+                progress = torrent_info.get("progress", 0.0)
+                added_on = torrent_info.get("added_on", download.added_to_client_at or 0)
+                if progress <= 0 and added_on and (time.time() - added_on) > zp_hours * 3600:
+                    tags = normalize_tags(torrent_info.get("tags"))
+                    cat = download.category or ""
+                    if not is_protected(self.config, tags, cat, ""):
+                        if self._delete_allowed(name):
+                            if self._dry_run(name, "zero_progress"):
+                                self._record_deletion()
+                                db.commit()
+                                return
+                            try:
+                                self.download_client.delete_torrent(torrent_hash, delete_files=True)
+                            except Exception as e:
+                                self.logger.debug(
+                                    "{bold}Watchdog{reset} Could not delete ignored torrent {cyan}%s{reset}: %s",
+                                    name, e,
+                                )
+                            self._record_deletion()
+                            download.deleted_at = time.time()
+                            download.delete_reason = "zero_progress"
+                            db.commit()
+                            self.logger.info(
+                                "{bold}Watchdog{reset} Deleted ignored torrent {cyan}%s{reset} after %d hours with zero progress",
+                                name, zp_hours,
+                            )
+                            return
             self.logger.debug("{bold}Watchdog{reset} Skipping ignored torrent {cyan}%s{reset}", name)
             return
 
