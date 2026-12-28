@@ -341,7 +341,7 @@ button {
     transition: all 0.2s;
     font-size: 0.85rem;
 }
-button:hover {
+button:not(.action-btn):hover {
     background: var(--button-hover);
     color: white;
 }
@@ -703,6 +703,7 @@ a.action-btn {
     text-decoration: none;
 }
 .action-btn:hover {
+    background: var(--hover-bg);
     color: var(--accent-color);
 }
 .action-btn.delete-torrent:hover {
