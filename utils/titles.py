@@ -11,6 +11,9 @@ _PROTECTED_TRAILING = {
     "h264", "h265", "x264", "x265", "hevc", "aac", "ac3", "ddp", "dd",
     "hdr", "repack", "proper", "remux", "rerip", "real", "readnfo",
     "extended", "uncut", "unrated", "directors", "cut", "final",
+    # Streaming sources / providers that can legitimately trail a title.
+    "hulu", "netflix", "amazon", "prime", "disney", "max", "peacock",
+    "pcok", "nf", "amzn", "atvp", "dsnp",
 }
 
 
