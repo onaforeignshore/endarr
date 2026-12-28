@@ -164,7 +164,12 @@ class Watchdog:
         parallel = getattr(self.download_client, "thread_safe", True)
         started = time.perf_counter()
         if parallel:
-            max_workers = min(8, len(hashes))
+            configured = getattr(self.download_client, "prefetch_workers", self.config.get("prefetch_max_workers", 8))
+            try:
+                configured = int(configured)
+            except (TypeError, ValueError):
+                configured = 8
+            max_workers = max(1, min(configured, len(hashes)))
             with ThreadPoolExecutor(max_workers=max_workers) as executor:
                 for h, files, trackers in executor.map(fetch_all, hashes):
                     self._file_cache[h] = files
