@@ -1890,6 +1890,54 @@ def api_db_restore():
             os.unlink(tmp_path)
 
 # -----------------------------------------------------------------------------
+# Config backup & restore
+# -----------------------------------------------------------------------------
+@app.route("/api/v1/config/backup", methods=["GET"])
+@require_apikey
+def api_config_backup():
+    """Download the current config file."""
+    config_path = app.config.get("CONFIG_PATH", os.getenv("ENDARR_CONFIG_PATH", "/app/config.yaml"))
+    if not os.path.exists(config_path):
+        return jsonify({"error": "Config file not found"}), 404
+    timestamp = time.strftime("%Y%m%d_%H%M%S")
+    filename = f"endarr_config_{timestamp}.yaml"
+    return send_file(config_path, as_attachment=True, download_name=filename, mimetype="text/yaml")
+
+
+@app.route("/api/v1/config/restore", methods=["POST"])
+@require_apikey
+def api_config_restore():
+    """Replace the config file with an uploaded backup."""
+    if "file" not in request.files:
+        return jsonify({"error": "No file provided"}), 400
+    file = request.files["file"]
+    if file.filename == "":
+        return jsonify({"error": "No file selected"}), 400
+    config_path = app.config.get("CONFIG_PATH", os.getenv("ENDARR_CONFIG_PATH", "/app/config.yaml"))
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(delete=False, suffix=".yaml") as tmp:
+            file.save(tmp.name)
+            tmp_path = tmp.name
+        # Validate YAML
+        import yaml
+        with open(tmp_path) as f:
+            yaml.safe_load(f)
+        if os.path.exists(config_path):
+            timestamp = time.strftime("%Y%m%d_%H%M%S")
+            pre_backup = f"{config_path}.{timestamp}.pre_restore.bak"
+            shutil.copy2(config_path, pre_backup)
+        shutil.move(tmp_path, config_path)
+        return jsonify({"status": "ok", "message": "Config restored successfully."})
+    except (OSError, RuntimeError, yaml.YAMLError) as e:
+        logger.exception("Config restore failed: %s", e)
+        return jsonify({"error": str(e)}), 500
+    finally:
+        if tmp_path and os.path.exists(tmp_path):
+            os.unlink(tmp_path)
+
+
+# -----------------------------------------------------------------------------
 # Webhook endpoint (external)
 # -----------------------------------------------------------------------------
 @app.route("/arr", methods=["POST"])
