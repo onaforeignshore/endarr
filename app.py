@@ -304,8 +304,9 @@ else:
             logger.info("{bold}Watchdog{reset} Started for {cyan}%s{reset} (interval={cyan}%d{reset}s)",
                         client_config.get("name"), client_interval)
 
-# Store client instances for webhook access
+# Store client instances and watchdogs for webhook access
 app.config["CLIENT_INSTANCES"] = client_instances
+app.config["WATCHDOGS"] = watchdogs
 client_instances_by_name = {}
 for client_config, client in zip(enabled_download_clients, client_instances, strict=False):
     name = client_config.get("name", client_config.get("id", "unknown"))

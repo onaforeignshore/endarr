@@ -2,6 +2,7 @@
 
 import json
 import logging
+import threading
 import secrets
 import time
 from typing import Any, Dict, List, Optional
@@ -213,6 +214,8 @@ def handle_grab(data: Dict[str, Any]):
         db.rollback()
     finally:
         db.close()
+    # Kick off a faster webhook-driven scan instead of waiting for polling.
+    _trigger_watchdog_scan(client_id)
     return jsonify({"status": "grabbed"}), 200
 
 
@@ -343,6 +346,7 @@ def handle_download(data: Dict[str, Any]):
             db.commit()
             _maybe_unmonitor(arr_client_instance, arr_name, data, config, resolved_arr_id, "")
             logger.info("{bold}DownloadEvent{reset} {yellow}[PENDING]{reset} Recorded pending import for {cyan}%s{reset} (torrent not yet seen in client)", download_id)
+            _trigger_watchdog_scan()
             return jsonify({"status": "pending"}), 200
 
         # else existing download: set import_completed_at as before...
@@ -403,9 +407,37 @@ def handle_download(data: Dict[str, Any]):
         _maybe_unmonitor(arr_client_instance, arr_name, data, config, arr_id_for_policy, download.category,
                         episode_ids=grab_episode_ids)
         logger.info("{bold}DownloadEvent{reset} {green}[SUCCESS]{reset} Processed for {cyan}%s{reset} (upgrade=%s)", download_id, is_upgrade)
+        _trigger_watchdog_scan()
     except Exception as e:
         logger.exception("{bold}DownloadEvent{reset} {red}[ERROR]{reset} %s", e)
         db.rollback()
     finally:
         db.close()
     return jsonify({"status": "ok"}), 200
+
+
+def _trigger_watchdog_scan(client_id: Optional[str] = None) -> None:
+    """Schedule an immediate watchdog scan in response to a webhook.
+
+    Polling remains the fallback; this only speeds up reaction time. Scans
+    run in daemon threads so the webhook response is not blocked.
+    """
+    from flask import current_app
+
+    watchdogs = current_app.config.get("WATCHDOGS", []) or []
+    targets = []
+    if client_id:
+        for w in watchdogs:
+            if getattr(w, "client_id", None) == client_id or getattr(w, "name", None) == client_id:
+                targets.append(w)
+    if not targets:
+        targets = list(watchdogs)
+
+    def _run(w):
+        try:
+            w._cycle()
+        except Exception:
+            logger.exception("{bold}Watchdog{reset} Webhook-triggered scan failed for {cyan}%s{reset}", getattr(w, "name", w))
+
+    for w in targets:
+        threading.Thread(target=_run, args=(w,), daemon=True).start()

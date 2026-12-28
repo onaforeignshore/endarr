@@ -357,3 +357,57 @@ def test_download_unmonitor_lidarr_not_called_when_flag_unset(client, db_session
     resp = client.post("/arr?apikey=testkey", json=payload)
     assert resp.status_code == 200
     mock_arr.unmonitor_media.assert_not_called()
+
+
+def test_webhook_grab_triggers_watchdog_scan(client, db_session, mocker):
+    mock_watchdog = mocker.Mock()
+    mock_watchdog.client_id = None
+    mock_watchdog.name = "w1"
+
+    class SyncThread:
+        def __init__(self, target=None, args=(), daemon=None):
+            self.target = target
+            self.args = args or ()
+
+        def start(self):
+            if self.target:
+                self.target(*self.args)
+
+    mocker.patch("webhook.arr_handler.threading.Thread", SyncThread)
+    client.application.config["WATCHDOGS"] = [mock_watchdog]
+
+    payload = {
+        "eventType": "Grab",
+        "movie": {"id": 123, "title": "Test Movie"},
+        "release": {"releaseTitle": "Test.Movie.2024.1080p", "quality": "WEBDL-1080p"},
+    }
+    resp = client.post("/arr?apikey=testkey", json=payload)
+    assert resp.status_code == 200
+    mock_watchdog._cycle.assert_called_once()
+
+
+def test_webhook_download_triggers_watchdog_scan(client, db_session, mocker):
+    mock_watchdog = mocker.Mock()
+    mock_watchdog.client_id = None
+    mock_watchdog.name = "w1"
+
+    class SyncThread:
+        def __init__(self, target=None, args=(), daemon=None):
+            self.target = target
+            self.args = args or ()
+
+        def start(self):
+            if self.target:
+                self.target(*self.args)
+
+    mocker.patch("webhook.arr_handler.threading.Thread", SyncThread)
+    client.application.config["WATCHDOGS"] = [mock_watchdog]
+
+    dl = Download(hash="abc123", grab_id=None, ignored=False)
+    db_session.add(dl)
+    db_session.commit()
+
+    payload = {"eventType": "Download", "downloadId": "abc123", "movie": {"id": 1}}
+    resp = client.post("/arr?apikey=testkey", json=payload)
+    assert resp.status_code == 200
+    mock_watchdog._cycle.assert_called_once()
