@@ -1284,3 +1284,44 @@ def test_prefetch_caches_exceptions(watchdog):
 
     with pytest.raises(Boom):
         watchdog._cached_get_torrent_files("bad")
+
+
+def test_cycle_commits_once_after_all_torrents(watchdog, mocker):
+    watchdog.download_client.get_torrents.return_value = [
+        {"hash": "h1", "name": "t1", "added_on": 1},
+        {"hash": "h2", "name": "t2", "added_on": 1},
+    ]
+    mocker.patch.object(watchdog, "_prefetch_client_data")
+    mocker.patch.object(watchdog, "_handle_new_torrent_impl")
+    mocker.patch.object(watchdog, "_prune_old_grabs")
+    mocker.patch.object(watchdog, "_cleanup_pending_imports")
+
+    mock_session = mocker.MagicMock()
+    mocker.patch("services.watchdog.SessionLocal", return_value=mock_session)
+    mock_session.query.return_value.all.return_value = []
+
+    watchdog._cycle()
+
+    assert mock_session.commit.call_count == 4
+    assert mock_session.rollback.call_count == 0
+
+
+def test_cycle_rolls_back_whole_cycle_on_torrent_failure(watchdog, mocker):
+    watchdog.download_client.get_torrents.return_value = [
+        {"hash": "h1", "name": "t1", "added_on": 1},
+        {"hash": "h2", "name": "t2", "added_on": 1},
+    ]
+    mocker.patch.object(watchdog, "_prefetch_client_data")
+    mocker.patch.object(watchdog, "_handle_new_torrent_impl", side_effect=RuntimeError("boom"))
+    mocker.patch.object(watchdog, "_prune_old_grabs")
+    mocker.patch.object(watchdog, "_cleanup_pending_imports")
+
+    mock_session = mocker.MagicMock()
+    mocker.patch("services.watchdog.SessionLocal", return_value=mock_session)
+    mock_session.query.return_value.all.return_value = []
+
+    watchdog._cycle()
+
+    # Torrent transaction rolled back; only cleanup-related commits remain.
+    assert mock_session.commit.call_count == 3
+    assert mock_session.rollback.call_count >= 1
