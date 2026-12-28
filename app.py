@@ -99,7 +99,7 @@ try:
         handler.setLevel(numeric)
 
     logger.info("{bold}Config{reset} Loaded from {cyan}%s{reset}", config_path)
-except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SQLAlchemyError, yaml.YAMLError) as e:
+except (OSError, ValueError, yaml.YAMLError) as e:
     logger.critical("{bold}Config{reset} {red}[ERROR]{reset} Failed to load config: %s", e)
     raise
 
@@ -197,7 +197,7 @@ for arr in arrs_config:
                 detected = arr_client.detect_api_version()
                 logger.info("{bold}ArrClient{reset} Detected {cyan}%s{reset} API version {cyan}%s{reset}",
                             arr.get("name", client_id), detected)
-            except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SQLAlchemyError, yaml.YAMLError) as e:  # pragma: no cover - defensive
+            except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as e:  # pragma: no cover - defensive
                 logger.warning("{bold}ArrClient{reset} API version detection failed for {cyan}%s{reset}: %s",
                                arr.get("name", client_id), e)
         arr_client._arr_type = arr_type
@@ -323,7 +323,7 @@ def start_health_checker() -> None:
                 try:
                     client.get_torrents()
                     app.config['CLIENT_HEALTH'][name] = True
-                except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SQLAlchemyError, yaml.YAMLError) as e:
+                except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as e:
                     app.config['CLIENT_HEALTH'][name] = False
                     logger.warning("{bold}HealthChecker{reset} Download client {cyan}%s{reset} unhealthy: %s", name, e)
 
@@ -331,7 +331,7 @@ def start_health_checker() -> None:
             for arr_id, arr_client in app.config['ARR_CLIENTS'].items():
                 try:
                     app.config['ARR_HEALTH'][arr_id] = arr_client.health()
-                except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SQLAlchemyError, yaml.YAMLError) as e:
+                except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as e:
                     app.config['ARR_HEALTH'][arr_id] = False
                     logger.warning("{bold}HealthChecker{reset} ARR client {cyan}%s{reset} unhealthy: %s", arr_id, e)
 
@@ -383,7 +383,7 @@ def save_config(config_dict: dict[str, Any]) -> None:
         for w in watchdogs:
             w.config = config_dict
         logger.info("{bold}Config{reset} Saved to {cyan}%s{reset}", config_path)
-    except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SQLAlchemyError, yaml.YAMLError) as e:
+    except (OSError, ValueError, KeyError, yaml.YAMLError) as e:
         logger.exception("{bold}Config{reset} {red}[ERROR]{reset} Failed to save config to %s: %s", config_path, e)
         raise
 
@@ -549,7 +549,7 @@ def api_set_log_level():
     for handler in list(root.handlers):
         try:
             handler.setLevel(numeric_level)
-        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SQLAlchemyError, yaml.YAMLError):
+        except (ValueError, TypeError, AttributeError):
             pass
 
     gunicorn_logger = logging.getLogger('gunicorn.error')
@@ -563,7 +563,7 @@ def api_set_log_level():
     config["ui_preferences"]["log_level"] = new_level
     try:
         save_config(config)
-    except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SQLAlchemyError, yaml.YAMLError) as e:
+    except (OSError, ValueError, KeyError, yaml.YAMLError) as e:
         logger.error("{bold}System{reset} Failed to save log level preference: %s", e)
 
     logger.warning("{bold}System{reset} Log level changed to {cyan}%s{reset} by %s",
@@ -599,7 +599,7 @@ def api_db_info():
         downloads_count = db.query(Download).count()
         blacklist_count = db.query(Blacklist).count()
         return jsonify({"size_mb": size_mb, "grabs_count": grabs_count, "downloads_count": downloads_count, "blacklist_count": blacklist_count})
-    except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SQLAlchemyError, yaml.YAMLError) as e:
+    except (OSError, SQLAlchemyError) as e:
         logger.exception("Failed to get db info")
         return jsonify({"error": str(e)}), 500
     finally:
@@ -689,7 +689,7 @@ def api_post_config():
         save_config(new_config)
         logger.info("{bold}API{reset} {green}[SUCCESS]{reset} Config updated by %s", request.remote_addr)
         return jsonify({"status": "ok"}), 200
-    except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SQLAlchemyError, yaml.YAMLError) as e:
+    except (OSError, ValueError, KeyError, yaml.YAMLError) as e:
         logger.exception("{bold}API{reset} {red}[ERROR]{reset} Failed to save config: %s", e)
         return jsonify({"error": str(e)}), 500
 
@@ -799,7 +799,7 @@ def api_reset_webhook_key():
         app.config["ENDARR_CONFIG"]["webhook_key"] = new_key
         logger.info("{bold}API{reset} Webhook key reset by %s", request.remote_addr)
         return jsonify({"webhook_key": new_key})
-    except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SQLAlchemyError, yaml.YAMLError) as e:
+    except (OSError, ValueError, KeyError, yaml.YAMLError) as e:
         logger.exception("Webhook key reset error")
         return jsonify({"error": str(e)}), 500
 
@@ -841,7 +841,7 @@ def api_test_arr():
         else:
             logger.warning("{bold}API{reset} {yellow}[FAIL]{reset} Connection to %s at %s failed", arr_type, url)
             return jsonify({"status": "error", "message": "Invalid API key or unreachable"}), 400
-    except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SQLAlchemyError, yaml.YAMLError) as e:
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as e:
         logger.exception("{bold}API{reset} {red}[ERROR]{reset} Test connection to %s at %s failed: %s", arr_type, url, e)
         return jsonify({"status": "error", "message": str(e)}), 500
 
@@ -880,7 +880,7 @@ def api_test_download_client():
             if resp2.status_code != 200:
                 return jsonify({"error": "Failed to fetch torrents"}), 400
             return jsonify({"status": "ok"}), 200
-        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SQLAlchemyError, yaml.YAMLError) as e:
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as e:
             logger.exception("Test download client failed")
             return jsonify({"error": str(e)}), 400
 
@@ -901,7 +901,7 @@ def api_test_download_client():
             )
             client.get_session()
             return jsonify({"status": "ok"}), 200
-        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SQLAlchemyError, yaml.YAMLError) as e:
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as e:
             logger.exception("Test download client failed")
             return jsonify({"error": str(e)}), 400
 
@@ -916,7 +916,7 @@ def api_test_download_client():
             client = DelugeRPCClient(host, port, username, password, timeout=10)
             client.connect()
             return jsonify({"status": "ok"}), 200
-        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SQLAlchemyError, yaml.YAMLError) as e:
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as e:
             logger.exception("Test download client failed")
             return jsonify({"error": str(e)}), 400
 
@@ -933,7 +933,7 @@ def api_test_download_client():
             server = xmlrpc.client.ServerProxy(url)
             server.system.listMethods()
             return jsonify({"status": "ok"}), 200
-        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SQLAlchemyError, yaml.YAMLError) as e:
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as e:
             logger.exception("Test download client failed")
             return jsonify({"error": str(e)}), 400
 
@@ -961,7 +961,7 @@ def api_test_download_client():
             resp2 = session.get(list_url, params=params, auth=(username, password), timeout=10)
             resp2.raise_for_status()
             return jsonify({"status": "ok"}), 200
-        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SQLAlchemyError, yaml.YAMLError) as e:
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as e:
             logger.exception("Test download client failed")
             return jsonify({"error": str(e)}), 400
 
@@ -986,7 +986,7 @@ def api_test_download_client():
             torrents_resp = session.get(f"{base_url}/torrents", timeout=10)
             torrents_resp.raise_for_status()
             return jsonify({"status": "ok"}), 200
-        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SQLAlchemyError, yaml.YAMLError) as e:
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as e:
             logger.exception("Test download client failed")
             return jsonify({"error": str(e)}), 400
 
@@ -1081,7 +1081,7 @@ def api_mark_torrent_imported(hash: str):
         db.commit()
         logger.info("{bold}API{reset} Marked torrent {cyan}%s{reset} as imported manually by %s", hash, request.remote_addr)
         return jsonify({"status": "ok"}), 200
-    except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SQLAlchemyError, yaml.YAMLError) as e:
+    except (OSError, SQLAlchemyError) as e:
         logger.exception("Failed to mark torrent %s as imported: %s", hash, e)
         db.rollback()
         return jsonify({"error": str(e)}), 500
@@ -1236,7 +1236,7 @@ def api_claim_torrent_grab(hash: str):
         db.commit()
         logger.info("{bold}API{reset} Claimed grab {cyan}%d{reset} for ignored torrent {cyan}%s{reset}", grab.id, hash)
         return jsonify({"status": "ok", "grab_id": grab.id}), 200
-    except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SQLAlchemyError, yaml.YAMLError) as e:
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SQLAlchemyError) as e:
         db.rollback()
         logger.exception("Failed to claim grab for %s: %s", hash, e)
         return jsonify({"error": str(e)}), 500
@@ -1270,7 +1270,7 @@ def api_delete_torrent(hash: str):
 
         logger.info("{bold}API{reset} Deleted torrent {cyan}%s{reset} manually by %s", hash, request.remote_addr)
         return jsonify({"status": "ok"}), 200
-    except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SQLAlchemyError, yaml.YAMLError) as e:
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SQLAlchemyError) as e:
         logger.exception("Failed to delete torrent %s: %s", hash, e)
         db.rollback()
         return jsonify({"error": str(e)}), 500
@@ -1306,13 +1306,13 @@ def api_batch_delete_torrents():
             download.deleted_at = time.time()
             download.delete_reason = "manual_batch"
             deleted += 1
-        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SQLAlchemyError, yaml.YAMLError) as e:
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SQLAlchemyError) as e:
             logger.exception("Batch delete failed for %s", h)
             failed.append({"hash": h, "error": str(e)})
 
     try:
         db.commit()
-    except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SQLAlchemyError, yaml.YAMLError) as e:
+    except (OSError, SQLAlchemyError) as e:
         db.rollback()
         return jsonify({"error": f"Database commit failed: {str(e)}"}), 500
     finally:
@@ -1745,7 +1745,7 @@ def api_force_watchdog_scan():
         try:
             target_watchdog._cycle()
             logger.info("{bold}Watchdog{reset} Manual scan completed for {cyan}%s{reset}", target_watchdog.name)
-        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SQLAlchemyError, yaml.YAMLError):
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SQLAlchemyError):
             logger.exception("{bold}Watchdog{reset} Manual scan failed for {cyan}%s{reset}", target_watchdog.name)
     threading.Thread(target=run_cycle, daemon=True).start()
     return jsonify({"status": "ok", "message": f"Scan triggered for {target_watchdog.name}"}), 200
@@ -1759,7 +1759,7 @@ def validate_sqlite_file(file_path: str) -> bool:
         with open(file_path, 'rb') as f:
             header = f.read(16)
         return header[:13] == b'SQLite format 3\x00' or header[:13] == b'SQLite format 3\0'
-    except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SQLAlchemyError, yaml.YAMLError):
+    except (OSError,):
         return False
 
 @app.route("/api/v1/db/backup", methods=["GET"])
@@ -1810,18 +1810,18 @@ def api_db_restore():
             w.start()
         logger.info("{bold}DB Restore{reset} Watchdogs restarted")
         return jsonify({"status": "ok", "message": "Database restored successfully."})
-    except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SQLAlchemyError, yaml.YAMLError) as e:
+    except (OSError, RuntimeError, SQLAlchemyError) as e:
         logger.exception("{bold}DB Restore{reset} Failed: %s", e)
         if pre_backup_path and os.path.exists(pre_backup_path):
             try:
                 shutil.move(pre_backup_path, db_path)
                 logger.info("{bold}DB Restore{reset} Rolled back to pre-restore backup")
-            except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SQLAlchemyError, yaml.YAMLError) as rollback_err:
+            except (OSError, RuntimeError, SQLAlchemyError) as rollback_err:
                 logger.exception("{bold}DB Restore{reset} Rollback failed: %s", rollback_err)
         for w in watchdogs:
             try:
                 w.start()
-            except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SQLAlchemyError, yaml.YAMLError):
+            except (OSError, RuntimeError):
                 pass
         return jsonify({"error": str(e)}), 500
     finally:
