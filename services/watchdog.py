@@ -575,6 +575,7 @@ class Watchdog:
             self._record_deletion()
             return True
         download.dangerous_files = 2
+        download.deleted_at = time.time()
         download.delete_reason = "malicious"
         self.download_client.delete_torrent(download.hash, delete_files=True)
         self._record_deletion()

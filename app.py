@@ -1780,6 +1780,37 @@ def api_dry_run_pending():
         })
     return jsonify({"watchdogs": result}), 200
 
+@app.route("/api/v1/deletions", methods=["GET"])
+@require_apikey
+def api_deletions():
+    """Return an audit log of deleted torrents and their reasons."""
+    db = SessionLocal()
+    try:
+        limit = request.args.get("limit", default=100, type=int)
+        offset = request.args.get("offset", default=0, type=int)
+        query = db.query(Download).filter(Download.deleted_at.isnot(None))
+        total = query.count()
+        items = query.order_by(Download.deleted_at.desc()).offset(offset).limit(limit).all()
+        grab_ids = [d.grab_id for d in items if d.grab_id]
+        grabs_by_id = {}
+        if grab_ids:
+            for g in db.query(Grab).filter(Grab.id.in_(grab_ids)).all():
+                grabs_by_id[g.id] = g
+        result = []
+        for d in items:
+            grab = grabs_by_id.get(d.grab_id)
+            result.append({
+                "hash": d.hash,
+                "name": d.name or (grab.release_title if grab else None) or d.hash,
+                "delete_reason": d.delete_reason,
+                "deleted_at": d.deleted_at,
+                "arr_name": grab.arr_name if grab else None,
+                "client_id": d.client_id,
+            })
+        return jsonify({"total": total, "items": result}), 200
+    finally:
+        db.close()
+
 # -----------------------------------------------------------------------------
 # Database backup & restore helpers
 # -----------------------------------------------------------------------------
