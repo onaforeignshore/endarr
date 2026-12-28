@@ -721,7 +721,8 @@ a.action-btn {
     background: var(--success-color);
     color: white;
 }
-.action-btn.claim-candidate:hover {
+.action-btn.claim-candidate:hover,
+.action-btn.claim-grab:hover {
     background: var(--button-hover);
     color: white;
 }

@@ -1,17 +1,5 @@
 ## [Unreleased]
 
-## [0.2.2] - 2026-12-28
-
-### Fixed
-
-- **Zero-progress timeout now covers ignored torrents** – torrents stuck at 0% progress (e.g. fetching metadata) are deleted even when they are ignored/unmatched, instead of being skipped.
-
-## [0.2.1] - 2026-12-28
-
-### Fixed
-
-- **Ignored torrent title matching** – normalization now strips unlisted trailing scene groups even when space-separated (e.g. `h264 BAE`), so grabs and torrents with the same release title match exactly. Watchdog re-match and claim-grab no longer false-match across different episode numbers.
-
 ## [0.2.0] - 2026-12-26
 
 ### Added
