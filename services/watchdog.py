@@ -904,10 +904,6 @@ class Watchdog:
                         "{bold}Watchdog{reset} Deleted ignored torrent {cyan}%s{reset} after import", name
                     )
                     return
-            db.commit()
-            return
-
-        if download.ignored:
             # Zero-progress timeout also applies to ignored (unmatched) torrents
             # stuck fetching metadata, so they do not linger in the client.
             problematic_cfg = self._problematic_config(None)
@@ -942,6 +938,7 @@ class Watchdog:
                             )
                             return
             self.logger.debug("{bold}Watchdog{reset} Skipping ignored torrent {cyan}%s{reset}", name)
+            db.commit()
             return
 
         # Update basic fields
