@@ -7,7 +7,7 @@ import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
-from services.download_client import DownloadClient
+from services.download_client import DownloadClient, create_session
 
 logger = logging.getLogger(__name__)
 
@@ -43,10 +43,7 @@ class QBittorrentClient(DownloadClient):
 
     def _create_session(self) -> requests.Session:
         """Create a requests session with retry strategy."""
-        session = requests.Session()
-        retries = Retry(total=2, backoff_factor=0.5, status_forcelist=[500, 502, 503, 504])
-        session.mount('http://', HTTPAdapter(max_retries=retries))
-        return session
+        return create_session()
 
     def _ensure_login(self) -> None:
         """Authenticate with qBittorrent API."""
