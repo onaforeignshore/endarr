@@ -411,3 +411,36 @@ def test_webhook_download_triggers_watchdog_scan(client, db_session, mocker):
     resp = client.post("/arr?apikey=testkey", json=payload)
     assert resp.status_code == 200
     mock_watchdog._cycle.assert_called_once()
+
+
+def test_webhook_scan_skips_when_scan_in_progress(client, db_session, mocker):
+    import threading
+    from services.watchdog import Watchdog
+
+    mock_download = mocker.Mock()
+    watchdog = Watchdog({}, mock_download, {}, check_interval=1)
+    watchdog._scan_lock.acquire()
+    try:
+        class SyncThread:
+            def __init__(self, target=None, args=(), daemon=None):
+                self.target = target
+                self.args = args or ()
+
+            def start(self):
+                if self.target:
+                    self.target(*self.args)
+
+        mocker.patch("webhook.arr_handler.threading.Thread", SyncThread)
+        client.application.config["WATCHDOGS"] = [watchdog]
+        impl = mocker.patch.object(watchdog, "_cycle_impl")
+
+        payload = {
+            "eventType": "Grab",
+            "movie": {"id": 123, "title": "Test Movie"},
+            "release": {"releaseTitle": "Test.Movie.2024.1080p", "quality": "WEBDL-1080p"},
+        }
+        resp = client.post("/arr?apikey=testkey", json=payload)
+        assert resp.status_code == 200
+        impl.assert_not_called()
+    finally:
+        watchdog._scan_lock.release()

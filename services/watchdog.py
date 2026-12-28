@@ -86,6 +86,7 @@ class Watchdog:
         self.last_prefetch_ms = None
         self._max_deletions_this_cycle = 0
         self._stop_event = threading.Event()
+        self._scan_lock = threading.Lock()
         self.thread: Optional[threading.Thread] = None
         self.last_run: Optional[float] = None
         self.logger = logging.getLogger(f"watchdog.{name or 'default'}")
@@ -234,6 +235,16 @@ class Watchdog:
             self._stop_event.wait(self.interval)
 
     def _cycle(self) -> None:
+        """Run a scan, skipping if another scan is already running."""
+        if not self._scan_lock.acquire(blocking=False):
+            self.logger.debug("{bold}Watchdog{reset} Scan already in progress; skipping")
+            return
+        try:
+            self._cycle_impl()
+        finally:
+            self._scan_lock.release()
+
+    def _cycle_impl(self) -> None:
         """Perform one full cycle: fetch torrents, process new/existing, prune grabs."""
         self.logger.debug("{bold}Watchdog{reset} Cycle starting")
         cycle_started = time.perf_counter()
