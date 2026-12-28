@@ -1923,7 +1923,7 @@ def api_config_backup():
 @app.route("/api/v1/config/restore", methods=["POST"])
 @require_apikey
 def api_config_restore():
-    """Replace the config file with an uploaded backup."""
+    """Replace the config file with an uploaded backup after full validation."""
     if "file" not in request.files:
         return jsonify({"error": "No file provided"}), 400
     file = request.files["file"]
@@ -1931,23 +1931,45 @@ def api_config_restore():
         return jsonify({"error": "No file selected"}), 400
     config_path = app.config.get("CONFIG_PATH", os.getenv("ENDARR_CONFIG_PATH", "/app/config.yaml"))
     tmp_path = None
+    pre_backup = None
     try:
         with tempfile.NamedTemporaryFile(delete=False, suffix=".yaml") as tmp:
             file.save(tmp.name)
             tmp_path = tmp.name
-        # Validate YAML
+
+        # Parse and fully validate the uploaded YAML before touching the live file.
         import yaml
+        from copy import deepcopy
+        from config_loader import load_config
+        from config_validator import validate_config
+
         with open(tmp_path) as f:
-            yaml.safe_load(f)
+            uploaded = yaml.safe_load(f) or {}
+        if not isinstance(uploaded, dict):
+            raise ValueError("Config must be a YAML mapping")
+
+        merged = load_config(tmp_path)
+        issues = validate_config(deepcopy(uploaded), merged)
+        if issues:
+            raise ValueError("; ".join(i.message for i in issues))
+
         if os.path.exists(config_path):
             timestamp = time.strftime("%Y%m%d_%H%M%S")
             pre_backup = f"{config_path}.{timestamp}.pre_restore.bak"
             shutil.copy2(config_path, pre_backup)
-        shutil.move(tmp_path, config_path)
+
+        # Atomic replace so a partial write cannot leave a broken config.
+        os.replace(tmp_path, config_path)
+        tmp_path = None
         return jsonify({"status": "ok", "message": "Config restored successfully."})
-    except (OSError, RuntimeError, yaml.YAMLError) as e:
+    except (OSError, RuntimeError, yaml.YAMLError, ValueError) as e:
         logger.exception("Config restore failed: %s", e)
-        return jsonify({"error": str(e)}), 500
+        if pre_backup and os.path.exists(pre_backup):
+            try:
+                shutil.copy2(pre_backup, config_path)
+            except (OSError, RuntimeError):
+                pass
+        return jsonify({"error": str(e)}), 400
     finally:
         if tmp_path and os.path.exists(tmp_path):
             os.unlink(tmp_path)
