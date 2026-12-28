@@ -697,6 +697,16 @@ class Watchdog:
 
 
     def _handle_existing_torrent(self, db, torrent_info: Dict[str, Any]) -> None:
+        """Process an existing torrent, committing once on success."""
+        try:
+            self._handle_existing_torrent_impl(db, torrent_info)
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SQLAlchemyError):
+            db.rollback()
+            raise
+        else:
+            db.commit()
+
+    def _handle_existing_torrent_impl(self, db, torrent_info: Dict[str, Any]) -> None:
         """Process an already tracked torrent (apply policies, strikes, etc.)."""
         torrent_hash = torrent_info["hash"]
         name = torrent_info.get("name", torrent_hash)
@@ -715,7 +725,6 @@ class Watchdog:
         # re-delete it instead of treating it as healthy.
         if download.dangerous_files == 2:
             if not self._delete_allowed(name):
-                db.commit()
                 return
             if self._dry_run(name, "malicious"):
                 self._record_deletion()
@@ -730,7 +739,6 @@ class Watchdog:
                 )
             download.deleted_at = time.time()
             download.delete_reason = "malicious"
-            db.commit()
             self.logger.warning(
                 "{bold}Watchdog{reset} Re-deleted malicious torrent {cyan}%s{reset} (.exe/.scr/... detected)",
                 name,
@@ -749,14 +757,12 @@ class Watchdog:
             self.logger.debug(
                 "{bold}Watchdog{reset} Skipping torrent {cyan}%s{reset} (error text matches filter)", name
             )
-            db.commit()
             return
 
         # Resurrect if previously deleted
         if download.deleted_at and not download.ignored:
             download.deleted_at = None
             download.delete_reason = None
-            db.commit()
             self.logger.info("{bold}Watchdog{reset} Torrent {cyan}%s{reset} reappeared in client – undeleting", name)
 
         # Re-check ignored torrents
@@ -846,11 +852,9 @@ class Watchdog:
                 if delete_after_move or delete_after_import:
                     reason_label = "import_moved" if delete_after_move else "delete_after_import"
                     if not self._delete_allowed(name):
-                        db.commit()
                         return
                     if self._dry_run(name, reason_label):
                         self._record_deletion()
-                        db.commit()
                         return
                     try:
                         self.download_client.delete_torrent(torrent_hash, delete_files=True)
@@ -862,7 +866,6 @@ class Watchdog:
                     self._record_deletion()
                     download.deleted_at = time.time()
                     download.delete_reason = "policy_met"
-                    db.commit()
                     self.logger.info(
                         "{bold}Watchdog{reset} Deleted ignored torrent {cyan}%s{reset} after import", name
                     )
@@ -882,7 +885,6 @@ class Watchdog:
                         if self._delete_allowed(name):
                             if self._dry_run(name, "zero_progress"):
                                 self._record_deletion()
-                                db.commit()
                                 return
                             try:
                                 self.download_client.delete_torrent(torrent_hash, delete_files=True)
@@ -894,14 +896,12 @@ class Watchdog:
                             self._record_deletion()
                             download.deleted_at = time.time()
                             download.delete_reason = "zero_progress"
-                            db.commit()
                             self.logger.info(
                                 "{bold}Watchdog{reset} Deleted ignored torrent {cyan}%s{reset} after %d hours with zero progress",
                                 name, zp_hours,
                             )
                             return
             self.logger.debug("{bold}Watchdog{reset} Skipping ignored torrent {cyan}%s{reset}", name)
-            db.commit()
             return
 
         # Update basic fields
@@ -929,16 +929,13 @@ class Watchdog:
                             is_dangerous=has_dangerous_files([f], dangerous_exts),
                         )
                         db.add(tf)
-                    db.commit()
                     self.logger.debug("{bold}Watchdog{reset} Fetched file list for existing torrent {cyan}%s{reset}", name)
                 if download.dangerous_files == 0:
                     scan_grab = None
                     if download.grab_id:
                         scan_grab = db.query(Grab).filter(Grab.id == download.grab_id).first()
                     if self._delete_if_dangerous(db, download, files, name, scan_grab):
-                        db.commit()
                         return
-                    db.commit()
             except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SQLAlchemyError) as e:
                 self.logger.warning("{bold}Watchdog{reset} Could not fetch files for {cyan}%s{reset}: %s", name, e)
 
@@ -951,22 +948,18 @@ class Watchdog:
             cat = download.category or ""
             if is_protected(self.config, tags, cat, ""):
                 self.logger.info("{bold}Watchdog{reset} Skipping age deletion of protected torrent {cyan}%s{reset}", name)
-                db.commit()
                 return
             if added_on and (time.time() - added_on) > max_age_days * 86400:
                 if not self._delete_allowed(name):
-                    db.commit()
                     return
                 if self._dry_run(name, "torrent_age"):
                     self._record_deletion()
-                    db.commit()
                     return
                 self.download_client.delete_torrent(torrent_hash, delete_files=True)
                 self._record_deletion()
                 download.deleted_at = time.time()
                 download.delete_reason = "torrent_age"
                 self.logger.info("{bold}Watchdog{reset} Deleted torrent {cyan}%s{reset} due to age (older than %d days)", name, max_age_days)
-                db.commit()
                 return
 
         # Error State Check
@@ -977,14 +970,11 @@ class Watchdog:
             cat = download.category or ""
             if is_protected(self.config, tags, cat, ""):
                 self.logger.info("{bold}Watchdog{reset} Skipping error‑state deletion of protected torrent {cyan}%s{reset}", name)
-                db.commit()
                 return
             if not self._delete_allowed(name):
-                db.commit()
                 return
             if self._dry_run(name, "error_state"):
                 self._record_deletion()
-                db.commit()
                 return
             # Non-destructive: keep files, move to a problem category if possible
             # Non-destructive: keep the torrent and its files, just move it to a
@@ -997,7 +987,6 @@ class Watchdog:
             download.delete_reason = "error_state"
             self._record_deletion()
             self.logger.info("{bold}Watchdog{reset} Deleted torrent {cyan}%s{reset} due to error state", name)
-            db.commit()
             return
 
         # Maximum Download Time Check
@@ -1010,21 +999,17 @@ class Watchdog:
                 cat = download.category or ""
                 if is_protected(self.config, tags, cat, ""):
                     self.logger.info("{bold}Watchdog{reset} Skipping max‑download‑time deletion of protected torrent {cyan}%s{reset}", name)
-                    db.commit()
                     return
                 if not self._delete_allowed(name):
-                    db.commit()
                     return
                 if self._dry_run(name, "max_download_time"):
                     self._record_deletion()
-                    db.commit()
                     return
                 self.download_client.delete_torrent(torrent_hash, delete_files=True)
                 self._record_deletion()
                 download.deleted_at = time.time()
                 download.delete_reason = "max_download_time"
                 self.logger.info("{bold}Watchdog{reset} Deleted torrent {cyan}%s{reset} after exceeding max download time (%d hours)", name, max_download_hours)
-                db.commit()
                 return
 
         # Zero-progress timeout: catches torrents stuck fetching metadata (0% progress).
@@ -1038,21 +1023,17 @@ class Watchdog:
                 cat = download.category or ""
                 if is_protected(self.config, tags, cat, ""):
                     self.logger.info("{bold}Watchdog{reset} Skipping zero-progress deletion of protected torrent {cyan}%s{reset}", name)
-                    db.commit()
                     return
                 if not self._delete_allowed(name):
-                    db.commit()
                     return
                 if self._dry_run(name, "zero_progress"):
                     self._record_deletion()
-                    db.commit()
                     return
                 self.download_client.delete_torrent(torrent_hash, delete_files=True)
                 self._record_deletion()
                 download.deleted_at = time.time()
                 download.delete_reason = "zero_progress"
                 self.logger.info("{bold}Watchdog{reset} Deleted torrent {cyan}%s{reset} after %d hours with zero progress", name, zero_progress_hours)
-                db.commit()
                 return
 
         # Problematic idle timeout (no upload activity)
@@ -1087,10 +1068,8 @@ class Watchdog:
         if seeds + peers == 0:
             if download.availability_zero_since is None:
                 download.availability_zero_since = time.time()
-                db.commit()
         else:
             download.availability_zero_since = None
-            db.commit()
 
         # Grace period: only count stalls for torrents older than stall_min_age
         # (already enforced by is_stalled). Strike reset on recovery is handled below.
@@ -1114,19 +1093,15 @@ class Watchdog:
         if is_stalled:
             if (not self.config.get("dry_run", False)) or self.config.get("dry_run_track_state", False):
                 download.stall_strikes += 1
-                db.commit()
             self.logger.debug("{bold}Watchdog{reset} Torrent {cyan}%s{reset} stalled, strike %d/%d", name, download.stall_strikes, strike_threshold)
             if protected:
                 self.logger.info("{bold}Watchdog{reset} Skipping stall‑strike deletion of protected torrent {cyan}%s{reset}", name)
-                db.commit()
                 return
             if download.stall_strikes >= strike_threshold and strike_action == "delete":
                 if not self._delete_allowed(name):
-                    db.commit()
                     return
                 if self._dry_run(name, "stalled_strikes"):
                     self._record_deletion()
-                    db.commit()
                     return
                 self.download_client.delete_torrent(torrent_hash, delete_files=True)
                 self._record_deletion()
@@ -1155,13 +1130,11 @@ class Watchdog:
                     db.add(blacklist_entry)
                     self.logger.info("{bold}Watchdog{reset} Blacklisted release {cyan}%s{reset} due to stall strikes", release_title)
                 self._trigger_search(db, download, torrent_info, "stalled_strikes")
-                db.commit()
                 return
         else:
             if download.stall_strikes > 0:
                 if (not self.config.get("dry_run", False)) or self.config.get("dry_run_track_state", False):
                     download.stall_strikes = 0
-                    db.commit()
                 self.logger.debug("{bold}Watchdog{reset} Torrent {cyan}%s{reset} no longer stalled, resetting strikes", name)
 
         # Normal Deletion Policy (guards for min_seeders/upload_amount_bytes are
@@ -1209,11 +1182,9 @@ class Watchdog:
 
         if delete_after_move:
             if not self._delete_allowed(name):
-                db.commit()
                 return
             if self._dry_run(name, "import_moved"):
                 self._record_deletion()
-                db.commit()
                 return
             self.download_client.delete_torrent(torrent_hash, delete_files=True)
             self._record_deletion()
@@ -1222,29 +1193,23 @@ class Watchdog:
             if policy.get("policy_blacklist", False):
                 self._blacklist_torrent(db, download, torrent_info, reason="policy_deletion")
             self._trigger_search(db, download, torrent_info, "policy_met")
-            db.commit()
             self.logger.info("{bold}Watchdog{reset} Deleted torrent {cyan}%s{reset} after import (files moved)", name)
         elif delete_after_import:
             if not self._delete_allowed(name):
-                db.commit()
                 return
             if self._dry_run(name, "delete_after_import"):
                 self._record_deletion()
-                db.commit()
                 return
             self.download_client.delete_torrent(torrent_hash, delete_files=True)
             self._record_deletion()
             download.deleted_at = time.time()
             download.delete_reason = "policy_met"
-            db.commit()
             self.logger.info("{bold}Watchdog{reset} Deleted torrent {cyan}%s{reset} after import (delete-after-import)", name)
         elif should_delete:
             if not self._delete_allowed(name):
-                db.commit()
                 return
             if self._dry_run(name, "policy_met"):
                 self._record_deletion()
-                db.commit()
                 return
             self.download_client.delete_torrent(torrent_hash, delete_files=True)
             self._record_deletion()
@@ -1253,7 +1218,6 @@ class Watchdog:
             if policy.get("policy_blacklist", False):
                 self._blacklist_torrent(db, download, torrent_info, reason="policy_deletion")
             self._trigger_search(db, download, torrent_info, "policy_met")
-            db.commit()
             self.logger.info("{bold}Watchdog{reset} Deleted torrent {cyan}%s{reset} due to policy {cyan}%s{reset}", name, policy.get("delete_policy"))
 
     def _prune_old_grabs(self, db) -> None:
