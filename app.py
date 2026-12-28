@@ -1198,6 +1198,10 @@ def _titles_match(gn: str, norm_name: str) -> bool:
     """Whether two normalised titles are close enough to be candidates."""
     if not gn or not norm_name:
         return False
+    g_episodes = {t for t in gn.split() if re.match(r'^s\d+e\d+$', t, re.I)}
+    n_episodes = {t for t in norm_name.split() if re.match(r'^s\d+e\d+$', t, re.I)}
+    if g_episodes and n_episodes and g_episodes != n_episodes:
+        return False
     if gn == norm_name or gn in norm_name or norm_name in gn:
         return True
     g_tokens = set(gn.split())

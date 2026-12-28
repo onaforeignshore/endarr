@@ -20,7 +20,7 @@ def _strip_trailing_scene_group(title: str) -> str:
     A trailing dash token is treated as a scene group only when it contains
     an uppercase letter and is not a common quality term.
     """
-    match = re.search(r'[-_.]\s*([A-Za-z][A-Za-z0-9]*)\s*$', title)
+    match = re.search(r'[-_.\s]\s*([A-Za-z][A-Za-z0-9]*)\s*$', title)
     if not match:
         return title
     token = match.group(1)

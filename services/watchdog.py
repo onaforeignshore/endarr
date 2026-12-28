@@ -1,6 +1,7 @@
 """Watchdog service: periodically scans download client and enforces policies."""
 
 import logging
+import re
 import threading
 import time
 from typing import Any, Dict, List, Optional
@@ -577,17 +578,28 @@ class Watchdog:
         grabs.sort(key=lambda g: g.grabbed_at or 0, reverse=True)
         grab = None
 
-        # 1st pass – normalized title containment
+        # 1st pass – exact normalised title match
         for g in grabs:
-            if normalize_release_title(g.release_title) in normalized_name:
+            if normalize_release_title(g.release_title) == normalized_name:
                 grab = g
                 break
 
-        # 2nd pass – token overlap
+        # 2nd pass – normalized title containment
+        if not grab:
+            for g in grabs:
+                if normalize_release_title(g.release_title) in normalized_name:
+                    grab = g
+                    break
+
+        # 3rd pass – token overlap (guarded against cross-episode false matches)
         if not grab:
             torrent_tokens = set(normalized_name.split())
+            torrent_episodes = {t for t in torrent_tokens if re.match(r'^s\d+e\d+$', t, re.I)}
             for g in grabs:
                 grab_tokens = set(normalize_release_title(g.release_title).split())
+                grab_episodes = {t for t in grab_tokens if re.match(r'^s\d+e\d+$', t, re.I)}
+                if torrent_episodes and grab_episodes and torrent_episodes != grab_episodes:
+                    continue
                 common = torrent_tokens & grab_tokens
                 if len(common) >= len(grab_tokens) * 0.8:
                     grab = g
@@ -802,14 +814,26 @@ class Watchdog:
                     if g.grabbed_at and g.grabbed_at > match_window]
             grabs.sort(key=lambda g: g.grabbed_at or 0, reverse=True)
             matched_grab = None
+            # Prefer an exact normalised title match first.
             for g in grabs:
-                if normalize_release_title(g.release_title) in normalized_name:
+                if normalize_release_title(g.release_title) == normalized_name:
                     matched_grab = g
                     break
+            # Then containment.
+            if not matched_grab:
+                for g in grabs:
+                    if normalize_release_title(g.release_title) in normalized_name:
+                        matched_grab = g
+                        break
+            # Then token overlap, guarded against cross-episode false matches.
             if not matched_grab:
                 torrent_tokens = set(normalized_name.split())
+                torrent_episodes = {t for t in torrent_tokens if re.match(r'^s\d+e\d+$', t, re.I)}
                 for g in grabs:
                     grab_tokens = set(normalize_release_title(g.release_title).split())
+                    grab_episodes = {t for t in grab_tokens if re.match(r'^s\d+e\d+$', t, re.I)}
+                    if torrent_episodes and grab_episodes and torrent_episodes != grab_episodes:
+                        continue
                     common = torrent_tokens & grab_tokens
                     if len(common) >= len(grab_tokens) * 0.8:
                         matched_grab = g
