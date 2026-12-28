@@ -1750,6 +1750,23 @@ def api_force_watchdog_scan():
     threading.Thread(target=run_cycle, daemon=True).start()
     return jsonify({"status": "ok", "message": f"Scan triggered for {target_watchdog.name}"}), 200
 
+@app.route("/api/v1/watchdog_metrics", methods=["GET"])
+@require_apikey
+def api_watchdog_metrics():
+    """Return per-watchdog cycle and prefetch metrics."""
+    result = []
+    for w in watchdogs:
+        result.append({
+            "name": w.name,
+            "client_id": getattr(w, "client_id", None),
+            "last_run": w.last_run,
+            "last_cycle_seconds": getattr(w, "last_cycle_seconds", None),
+            "last_prefetch_ms": getattr(w, "last_prefetch_ms", None),
+            "deletions_this_cycle": getattr(w, "_deletions_this_cycle", 0),
+            "max_deletions_this_cycle": getattr(w, "_max_deletions_this_cycle", 0),
+        })
+    return jsonify({"watchdogs": result}), 200
+
 # -----------------------------------------------------------------------------
 # Database backup & restore helpers
 # -----------------------------------------------------------------------------

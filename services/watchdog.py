@@ -76,6 +76,8 @@ class Watchdog:
         self._file_cache = {}
         self._tracker_cache = {}
         self._deletions_this_cycle = 0
+        self.last_cycle_seconds = None
+        self.last_prefetch_ms = None
         self._max_deletions_this_cycle = 0
         self._stop_event = threading.Event()
         self.thread: Optional[threading.Thread] = None
@@ -166,6 +168,7 @@ class Watchdog:
                 self._file_cache[h] = files
                 self._tracker_cache[h] = trackers
         elapsed_ms = (time.perf_counter() - started) * 1000
+        self.last_prefetch_ms = elapsed_ms
         mode = "parallel" if parallel else "sequential"
         self.logger.info(
             "{bold}Watchdog{reset} Prefetched files/trackers for {cyan}%d{reset} torrents in {cyan}%.0f ms{reset} (%s)",
@@ -224,6 +227,7 @@ class Watchdog:
     def _cycle(self) -> None:
         """Perform one full cycle: fetch torrents, process new/existing, prune grabs."""
         self.logger.debug("{bold}Watchdog{reset} Cycle starting")
+        cycle_started = time.perf_counter()
         # Connectivity guard: skip the cycle if the download client is unreachable.
         # Transient blips are retried before giving up.
         try:
@@ -238,6 +242,7 @@ class Watchdog:
             )
         except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, xmlrpc.client.Fault, xmlrpc.client.ProtocolError, FailedToReconnectException) as e:
             self.logger.warning("{bold}Watchdog{reset} Skipping cycle: download client unreachable: %s", e)
+            self.last_cycle_seconds = time.perf_counter() - cycle_started
             return
 
         # Safety cap: limit how many torrents may be deleted in one cycle.
@@ -317,6 +322,7 @@ class Watchdog:
         finally:
             db.close()
             self._cycle_grabs = None
+        self.last_cycle_seconds = time.perf_counter() - cycle_started
         self.logger.debug("{bold}Watchdog{reset} Cycle finished")
         self.last_run = time.time()
 
