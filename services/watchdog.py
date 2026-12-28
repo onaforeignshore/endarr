@@ -225,11 +225,26 @@ class Watchdog:
                     trackers = (False, exc)
                 return h, files, trackers
 
-            max_workers = min(8, len(hashes))
-            with ThreadPoolExecutor(max_workers=max_workers) as executor:
-                for h, files, trackers in executor.map(fetch_all, hashes):
+            client_name = type(self.download_client).__name__
+            parallel = "RTorrent" not in client_name and "Deluge" not in client_name
+            started = time.perf_counter()
+            if parallel:
+                max_workers = min(8, len(hashes))
+                with ThreadPoolExecutor(max_workers=max_workers) as executor:
+                    for h, files, trackers in executor.map(fetch_all, hashes):
+                        self._file_cache[h] = files
+                        self._tracker_cache[h] = trackers
+            else:
+                for h in hashes:
+                    h, files, trackers = fetch_all(h)
                     self._file_cache[h] = files
                     self._tracker_cache[h] = trackers
+            elapsed_ms = (time.perf_counter() - started) * 1000
+            mode = "parallel" if parallel else "sequential"
+            self.logger.info(
+                "{bold}Watchdog{reset} Prefetched files/trackers for {cyan}%d{reset} torrents in {cyan}%.0f ms{reset} (%s)",
+                len(hashes), elapsed_ms, mode,
+            )
 
         db = SessionLocal()
         try:
