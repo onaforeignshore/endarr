@@ -224,6 +224,7 @@ export function initWatchdogForm(loadConfig, saveConfig) {
             if (resp.ok) {
                 if (statusEl) statusEl.textContent = data.message || 'Restored'
                 showToast('Config restored', 'success')
+                await load()
             } else {
                 if (statusEl) statusEl.textContent = data.error || 'Restore failed'
                 showToast(data.error || 'Restore failed', 'error')

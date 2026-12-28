@@ -14,3 +14,25 @@ def test_config_backup_and_restore(api_client):
         content_type="multipart/form-data",
     )
     assert resp.status_code == 200
+
+
+def test_config_restore_invalid_yaml(api_client):
+    data = io.BytesIO(b"webhook_key: [unclosed")
+    data.name = "config.yaml"
+    resp = api_client.post(
+        "/api/v1/config/restore?apikey=test-key",
+        data={"file": (data, "config.yaml")},
+        content_type="multipart/form-data",
+    )
+    assert resp.status_code == 400
+
+
+def test_config_restore_validation_error(api_client):
+    data = io.BytesIO(b"webhook_key: short\n")
+    data.name = "config.yaml"
+    resp = api_client.post(
+        "/api/v1/config/restore?apikey=test-key",
+        data={"file": (data, "config.yaml")},
+        content_type="multipart/form-data",
+    )
+    assert resp.status_code == 400
