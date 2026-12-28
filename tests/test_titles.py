@@ -66,3 +66,8 @@ def test_conservative_preserves_space_tokens():
     assert n("Movie 2024 720p WEB h264 HULU") == "movie 2024 720p web h264 hulu"
     assert "bae" in n("Movie 2024 720p WEB h264 BAE")
     assert n("Movie 2024 720p WEB h264-BAE") == "movie 2024 720p web h264"
+
+
+def test_provider_preserved_even_dash_attached():
+    assert n("Movie 2024 720p WEB h264-HULU") == "movie 2024 720p web h264 hulu"
+    assert n("Movie 2024 720p WEB h264-BAE") == "movie 2024 720p web h264"
