@@ -56,3 +56,34 @@ def test_dry_run_pending_endpoint(api_client, mocker):
     assert payload["watchdogs"][0]["pending"] == [
         {"name": "Torrent A", "reason": "policy_met"}
     ]
+
+
+def test_stalled_imports_endpoint(api_client, mocker):
+    from app import app
+
+    watchdog = mocker.Mock()
+    watchdog.name = "default"
+    watchdog.client_id = "qb_1"
+    watchdog._stalled_imports = [{"hash": "h1", "name": "Stalled"}]
+
+    mocker.patch("app.watchdogs", [watchdog])
+
+    resp = api_client.get("/api/v1/stalled_imports?apikey=test-key")
+    assert resp.status_code == 200
+    payload = resp.get_json()
+    assert payload["watchdogs"][0]["stalled"] == [{"hash": "h1", "name": "Stalled"}]
+
+
+def test_stalled_imports_endpoint_empty(api_client, mocker):
+    from app import app
+
+    watchdog = mocker.Mock()
+    watchdog.name = "default"
+    watchdog.client_id = "qb_1"
+    watchdog._stalled_imports = []
+
+    mocker.patch("app.watchdogs", [watchdog])
+
+    resp = api_client.get("/api/v1/stalled_imports?apikey=test-key")
+    assert resp.status_code == 200
+    assert resp.get_json()["watchdogs"][0]["stalled"] == []

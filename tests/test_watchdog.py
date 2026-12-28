@@ -1366,3 +1366,33 @@ def test_ignored_torrent_fuzzy_no_match(watchdog, db_session):
     db_session.refresh(dl)
     assert dl.ignored is True
     assert dl.grab_id is None
+
+
+def test_stalled_import_detection(watchdog, db_session):
+    watchdog.config["stalled_import_hours"] = 1
+    watchdog._stalled_imports = []
+
+    dl = Download(hash="stallimp1", name="Stalled Import", ignored=False,
+                 added_to_client_at=time.time() - 7200, import_completed_at=None)
+    db_session.add(dl)
+    db_session.commit()
+
+    torrent_info = {"hash": "stallimp1", "name": "Stalled Import"}
+    watchdog._handle_existing_torrent(db_session, torrent_info)
+
+    assert any(e["hash"] == "stallimp1" for e in watchdog._stalled_imports)
+
+
+def test_stalled_import_not_detected_when_recent(watchdog, db_session):
+    watchdog.config["stalled_import_hours"] = 1
+    watchdog._stalled_imports = []
+
+    dl = Download(hash="stallimp2", name="Recent Import", ignored=False,
+                 added_to_client_at=time.time(), import_completed_at=None)
+    db_session.add(dl)
+    db_session.commit()
+
+    torrent_info = {"hash": "stallimp2", "name": "Recent Import"}
+    watchdog._handle_existing_torrent(db_session, torrent_info)
+
+    assert not any(e["hash"] == "stallimp2" for e in watchdog._stalled_imports)
