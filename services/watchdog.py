@@ -155,8 +155,7 @@ class Watchdog:
                 trackers = (False, exc)
             return h, files, trackers
 
-        client_name = type(self.download_client).__name__
-        parallel = "RTorrent" not in client_name and "Deluge" not in client_name
+        parallel = getattr(self.download_client, "thread_safe", True)
         started = time.perf_counter()
         if parallel:
             max_workers = min(8, len(hashes))

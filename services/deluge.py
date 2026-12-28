@@ -12,6 +12,7 @@ logger = logging.getLogger(__name__)
 
 
 class DelugeClient(DownloadClient):
+    thread_safe = False
     """Deluge RPC client."""
 
     def __init__(

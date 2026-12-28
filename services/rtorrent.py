@@ -11,6 +11,7 @@ logger = logging.getLogger(__name__)
 
 
 class RTorrentClient(DownloadClient):
+    thread_safe = False
     """rTorrent XML‑RPC client."""
 
     def __init__(

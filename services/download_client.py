@@ -23,6 +23,7 @@ class DownloadClient(ABC):
     All concrete clients (qBittorrent, Transmission, Deluge, etc.) must implement
     these methods to provide a uniform API for Endarr.
     """
+    thread_safe = True
 
     @abstractmethod
     def get_torrents(self) -> List[Dict[str, Any]]:

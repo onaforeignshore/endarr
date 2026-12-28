@@ -1251,6 +1251,8 @@ def test_prefetch_parallel_populates_cache(watchdog):
 
 def test_prefetch_sequential_for_rtorrent_like_client(watchdog):
     class RTorrentLike:
+        thread_safe = False
+
         def get_torrent_files(self, h):
             return [{"name": "f-" + h}]
 
