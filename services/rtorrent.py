@@ -62,7 +62,7 @@ class RTorrentClient(DownloadClient):
             self._server.system.listMethods()  # test connection
             logger.debug("{bold}rTorrent{reset} Connected to {cyan}%s{reset}", url)
             return self._server
-        except Exception as e:
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as e:
             logger.error("{bold}rTorrent{reset} {red}[ERROR]{reset} Connection failed: %s", e)
             raise
 
@@ -98,7 +98,7 @@ class RTorrentClient(DownloadClient):
             return []
         try:
             rows = server.d.multicall2("", "", "d.timestamp.last_active=")
-        except Exception:
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError):
             return [0] * count
         values = [row[0] if row else 0 for row in rows]
         return (values + [0] * count)[:count]
@@ -112,7 +112,7 @@ class RTorrentClient(DownloadClient):
         server = self._connect()
         try:
             result = server.d.multicall2("", "", *self._get_torrent_fields())
-        except Exception as e:
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as e:
             logger.error("rTorrent multicall failed: %s", e)
             return []
         last_active = self._fetch_last_active(server, len(result))
@@ -191,7 +191,7 @@ class RTorrentClient(DownloadClient):
         server = self._connect()
         try:
             files = server.f.multicall(torrent_hash, "", "f.path=", "f.size_bytes=", "f.completed_chunks=", "f.size_chunks=")
-        except Exception as e:
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as e:
             logger.error("rTorrent file list failed: %s", e)
             return []
         result = []
@@ -249,6 +249,6 @@ class RTorrentClient(DownloadClient):
         server = self._connect()
         try:
             trackers = server.t.multicall(torrent_hash, "", "t.url=")
-        except Exception:
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError):
             return []
         return [{"url": t} for t in trackers]

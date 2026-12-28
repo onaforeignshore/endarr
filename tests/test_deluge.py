@@ -58,7 +58,7 @@ def test_label_plugin_disabled_falls_back(mock_deluge_client):
     # unknown key, so the client retries without it.
     without_label = {k: v for k, v in deluge_status().items() if k != b'label'}
     mock_deluge_client.call.side_effect = [
-        Exception('label'),
+        RuntimeError('label'),
         {b'abc123': without_label},
     ]
 

@@ -64,7 +64,7 @@ class TransmissionClient(DownloadClient):
                 self.port,
             )
             return self._client
-        except Exception as e:
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as e:
             logger.error("{bold}Transmission{reset} {red}[ERROR]{reset} Connection failed: %s", e)
             raise
 

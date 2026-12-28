@@ -46,7 +46,7 @@ def test_get_torrents(mocker):
 def test_last_active_unavailable(mocker):
     # Stock rTorrent faults on d.timestamp.last_active; that must not lose the
     # torrent list.
-    make_server(mocker, [TORRENT_ROW], last_active=Exception('fault'))
+    make_server(mocker, [TORRENT_ROW], last_active=RuntimeError('fault'))
     client = RTorrentClient('localhost', 80)
     torrents = client.get_torrents()
     assert torrents[0]['last_activity'] == 0

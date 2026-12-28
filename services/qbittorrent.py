@@ -71,7 +71,7 @@ class QBittorrentClient(DownloadClient):
                 logger.debug("{bold}QBittorrent{reset} Login successful")
             else:
                 raise Exception("Login failed")
-        except Exception as e:
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as e:
             logger.error("{bold}QBittorrent{reset} {red}[ERROR]{reset} Login error: %s", e)
             raise
 
@@ -110,7 +110,7 @@ class QBittorrentClient(DownloadClient):
             resp = self.session.get(f"{self.base_url}/api/v2/torrents/info", timeout=self.timeout)
             resp.raise_for_status()
             torrents = resp.json()
-        except Exception as e:
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as e:
             logger.error("{bold}QBittorrent{reset} Failed to fetch torrents: %s", e)
             raise
         result = []
@@ -159,7 +159,7 @@ class QBittorrentClient(DownloadClient):
             )
             resp.raise_for_status()
             return resp.json()
-        except Exception as e:
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as e:
             logger.error("{bold}QBittorrent{reset} Failed to fetch files for {cyan}%s{reset}: %s", torrent_hash, e)
             raise
 
@@ -179,7 +179,7 @@ class QBittorrentClient(DownloadClient):
             )
             resp.raise_for_status()
             logger.info("{bold}QBittorrent{reset} Deleted torrent {cyan}%s{reset} (delete_files=%s)", torrent_hash, delete_files)
-        except Exception as e:
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as e:
             logger.error("{bold}QBittorrent{reset} Failed to delete {cyan}%s{reset}: %s", torrent_hash, e)
             raise
 
@@ -199,7 +199,7 @@ class QBittorrentClient(DownloadClient):
             )
             resp.raise_for_status()
             logger.info("{bold}QBittorrent{reset} Set category of {cyan}%s{reset} to {cyan}%s{reset}", torrent_hash, category)
-        except Exception as e:
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as e:
             logger.error("{bold}QBittorrent{reset} Failed to set category for {cyan}%s{reset}: %s", torrent_hash, e)
             raise
 
@@ -229,6 +229,6 @@ class QBittorrentClient(DownloadClient):
                 t for t in trackers
                 if not str(t.get("url", "")).startswith("**") and t.get("tier", 0) >= 0
             ]
-        except Exception as e:
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError) as e:
             logger.error("{bold}QBittorrent{reset} Failed to fetch trackers for {cyan}%s{reset}: %s", torrent_hash, e)
             raise
