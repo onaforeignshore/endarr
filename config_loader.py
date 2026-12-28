@@ -54,6 +54,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "arr_retries": 3,
         "arr_base_delay": 0.5,
         "arr_factor": 2.0,
+        "arr_rate_limit_rps": 0.0,
         "watchdog_retries": 2,
         "watchdog_base_delay": 1.0,
         "watchdog_factor": 2.0,

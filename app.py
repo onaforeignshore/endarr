@@ -179,17 +179,20 @@ for arr in arrs_config:
             arr_client = SonarrClient(url, api_key,
                                      retry_retries=_retry.get("arr_retries", 3),
                                      retry_base_delay=_retry.get("arr_base_delay", 0.5),
-                                     retry_factor=_retry.get("arr_factor", 2.0))
+                                     retry_factor=_retry.get("arr_factor", 2.0),
+                                     rate_limit_rps=_retry.get("arr_rate_limit_rps", 0.0))
         elif arr_type == "radarr":
             arr_client = RadarrClient(url, api_key,
                                      retry_retries=_retry.get("arr_retries", 3),
                                      retry_base_delay=_retry.get("arr_base_delay", 0.5),
-                                     retry_factor=_retry.get("arr_factor", 2.0))
+                                     retry_factor=_retry.get("arr_factor", 2.0),
+                                     rate_limit_rps=_retry.get("arr_rate_limit_rps", 0.0))
         elif arr_type == "lidarr":
             arr_client = LidarrClient(url, api_key,
                                      retry_retries=_retry.get("arr_retries", 3),
                                      retry_base_delay=_retry.get("arr_base_delay", 0.5),
-                                     retry_factor=_retry.get("arr_factor", 2.0))
+                                     retry_factor=_retry.get("arr_factor", 2.0),
+                                     rate_limit_rps=_retry.get("arr_rate_limit_rps", 0.0))
         else:
             continue
         client_id = arr["id"]

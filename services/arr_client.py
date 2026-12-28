@@ -1,6 +1,8 @@
 """Base and specific *Arr API clients."""
 
 import logging
+import threading
+import time
 from typing import Any, Dict, List, Optional
 
 import requests
@@ -17,7 +19,7 @@ class ArrClient:
 
     def __init__(self, base_url: str, api_key: str, timeout: int = 30,
                  retry_retries: int = 3, retry_base_delay: float = 0.5,
-                 retry_factor: float = 2.0) -> None:
+                 retry_factor: float = 2.0, rate_limit_rps: float = 0.0) -> None:
         """Initialise the ARR client.
 
         Args:
@@ -34,6 +36,9 @@ class ArrClient:
         self.retry_retries = retry_retries
         self.retry_base_delay = retry_base_delay
         self.retry_factor = retry_factor
+        self.rate_limit_rps = rate_limit_rps or 0.0
+        self._rate_limit_lock = threading.Lock()
+        self._last_request_time = 0.0
         self.session = self._create_session()
 
     def _create_session(self) -> requests.Session:
@@ -75,6 +80,15 @@ class ArrClient:
             RequestException: For network errors (logged, returns None).
         """
         url = f"{self.base_url}{self._prefix(endpoint)}"
+
+        if self.rate_limit_rps and self.rate_limit_rps > 0:
+            min_interval = 1.0 / self.rate_limit_rps
+            with self._rate_limit_lock:
+                now = time.monotonic()
+                wait = min_interval - (now - self._last_request_time)
+                if wait > 0:
+                    time.sleep(wait)
+                self._last_request_time = time.monotonic()
 
         def _do():
             resp = self.session.request(method, url, timeout=self.timeout, **kwargs)
