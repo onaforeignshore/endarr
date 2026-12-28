@@ -13,7 +13,10 @@ _PROTECTED_TRAILING = {
     "extended", "uncut", "unrated", "directors", "cut", "final",
     # Streaming sources / providers that can legitimately trail a title.
     "hulu", "netflix", "amazon", "prime", "disney", "max", "peacock",
-    "pcok", "nf", "amzn", "atvp", "dsnp",
+    "paramount", "apple", "hbo", "showtime", "starz", "crunchyroll",
+    "funimation", "tubi", "pluto", "roku", "vrv", "atvp", "dsnp",
+    "pcok", "nf", "amzn", "dplus", "dsny", "stan", "binge", "itv",
+    "bbc", "all4", "channel4", "now", "sky", "virgin",
 }
 
 

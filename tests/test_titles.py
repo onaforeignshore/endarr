@@ -50,3 +50,19 @@ def test_bae_group_removed_space_and_dash():
 
 def test_source_token_hulu_preserved():
     assert "hulu" in n("Movie 2024 720p WEB h264 HULU")
+
+
+def test_streaming_provider_tokens_preserved():
+    for token in ["HULU", "Netflix", "Amazon", "Prime", "Disney", "Max", "Peacock",
+                  "Paramount", "Apple", "HBO", "Showtime", "Starz"]:
+        assert token.lower() in n(f"Movie 2024 720p WEB h264 {token}")
+
+
+def test_mixed_case_group_stripped():
+    assert n("Movie 2024 720p WEB h264-WhiteHat") == "movie 2024 720p web h264"
+    assert n("Movie 2024 720p WEB h264 KOMPOST") == "movie 2024 720p web h264"
+
+
+def test_bae_group_stripped_preserves_hulu():
+    assert n("Movie 2024 720p WEB h264 HULU") == "movie 2024 720p web h264 hulu"
+    assert n("Movie 2024 720p WEB h264-BAE") == "movie 2024 720p web h264"
