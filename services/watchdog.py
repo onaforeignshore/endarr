@@ -178,35 +178,32 @@ class Watchdog:
             len(hashes), elapsed_ms, mode,
         )
 
-    def _cached_get_torrent_files(self, torrent_hash: str):
-        """Return prefetched file list, or fetch (and cache) on demand."""
-        if torrent_hash in self._file_cache:
-            ok, value = self._file_cache[torrent_hash]
+    def _cached(self, cache: dict, fetch, torrent_hash: str):
+        """Return a cached result, or fetch (and cache) on demand."""
+        if torrent_hash in cache:
+            ok, value = cache[torrent_hash]
             if ok:
                 return value
             raise value
         try:
-            value = self.download_client.get_torrent_files(torrent_hash)
+            value = fetch(torrent_hash)
         except Exception as exc:
-            self._file_cache[torrent_hash] = (False, exc)
+            cache[torrent_hash] = (False, exc)
             raise
-        self._file_cache[torrent_hash] = (True, value)
+        cache[torrent_hash] = (True, value)
         return value
+
+    def _cached_get_torrent_files(self, torrent_hash: str):
+        """Return prefetched file list, or fetch (and cache) on demand."""
+        return self._cached(
+            self._file_cache, self.download_client.get_torrent_files, torrent_hash
+        )
 
     def _cached_get_torrent_trackers(self, torrent_hash: str):
         """Return prefetched tracker list, or fetch (and cache) on demand."""
-        if torrent_hash in self._tracker_cache:
-            ok, value = self._tracker_cache[torrent_hash]
-            if ok:
-                return value
-            raise value
-        try:
-            value = self.download_client.get_torrent_trackers(torrent_hash)
-        except Exception as exc:
-            self._tracker_cache[torrent_hash] = (False, exc)
-            raise
-        self._tracker_cache[torrent_hash] = (True, value)
-        return value
+        return self._cached(
+            self._tracker_cache, self.download_client.get_torrent_trackers, torrent_hash
+        )
 
     def _get_cycle_grabs(self, db) -> List[Grab]:
         """Return grabs cached for the current cycle, or fetch from db if not cached.
