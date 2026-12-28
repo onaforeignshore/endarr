@@ -36,12 +36,35 @@ export async function initLogsPage() {
                     <td role="cell">${formatBytes(file.size)}</td>
                     <td role="cell">${formatDate(file.last_modified)}</td>
                     <td role="cell">
-                        <a href="/api/v1/logs/download?file=${encodeURIComponent(file.name)}&apikey=${encodeURIComponent(key)}" class="action-btn" title="Download log file" download>
+                        <button type="button" class="action-btn download-log-btn" data-file="${encodeURIComponent(file.name)}" title="Download log file">
                             <i class="fas fa-download" aria-hidden="true"></i> Download
-                        </a>
+                        </button>
                     </td>
                 </tr>
             `).join('')
+
+            tbody.querySelectorAll('.download-log-btn').forEach(btn => {
+                btn.addEventListener('click', async () => {
+                    const fileName = decodeURIComponent(btn.dataset.file)
+                    try {
+                        const resp = await fetch(`/api/v1/logs/download?file=${encodeURIComponent(fileName)}`, {
+                            headers: { 'X-Api-Key': key },
+                        })
+                        if (!resp.ok) throw new Error('Download failed')
+                        const blob = await resp.blob()
+                        const url = URL.createObjectURL(blob)
+                        const a = document.createElement('a')
+                        a.href = url
+                        a.download = fileName
+                        document.body.appendChild(a)
+                        a.click()
+                        a.remove()
+                        URL.revokeObjectURL(url)
+                    } catch (err) {
+                        showToast(`Error: ${err.message}`, 'error')
+                    }
+                })
+            })
         } catch (err) {
             tbody.innerHTML = `<tr><td colspan="4">Error: ${err.message}</td></tr>`
         }
