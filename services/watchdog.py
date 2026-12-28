@@ -147,11 +147,11 @@ class Watchdog:
         def fetch_all(h):
             try:
                 files = (True, self.download_client.get_torrent_files(h))
-            except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, xmlrpc.client.Fault, xmlrpc.client.ProtocolError, FailedToReconnectException) as exc:
+            except Exception as exc:
                 files = (False, exc)
             try:
                 trackers = (True, self.download_client.get_torrent_trackers(h))
-            except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, xmlrpc.client.Fault, xmlrpc.client.ProtocolError, FailedToReconnectException) as exc:
+            except Exception as exc:
                 trackers = (False, exc)
             return h, files, trackers
 
@@ -185,7 +185,7 @@ class Watchdog:
             raise value
         try:
             value = self.download_client.get_torrent_files(torrent_hash)
-        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, xmlrpc.client.Fault, xmlrpc.client.ProtocolError, FailedToReconnectException) as exc:
+        except Exception as exc:
             self._file_cache[torrent_hash] = (False, exc)
             raise
         self._file_cache[torrent_hash] = (True, value)
@@ -200,7 +200,7 @@ class Watchdog:
             raise value
         try:
             value = self.download_client.get_torrent_trackers(torrent_hash)
-        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, xmlrpc.client.Fault, xmlrpc.client.ProtocolError, FailedToReconnectException) as exc:
+        except Exception as exc:
             self._tracker_cache[torrent_hash] = (False, exc)
             raise
         self._tracker_cache[torrent_hash] = (True, value)
