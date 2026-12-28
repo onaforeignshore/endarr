@@ -73,38 +73,7 @@ logger = logging.getLogger(__name__)
 # -----------------------------------------------------------------------------
 # Helper: apply sort to SQLAlchemy query
 # -----------------------------------------------------------------------------
-def apply_sort(query, model, sort_by: str | None, sort_order: str,
-               extra_columns: Optional[Dict[str, Any]] = None) -> Any:
-    """Apply a sort to a SQLAlchemy query if column is allowed.
-
-    Args:
-        query: SQLAlchemy query object.
-        model: SQLAlchemy model class.
-        sort_by: Column name to sort by (must exist on model).
-        sort_order: 'asc' or 'desc'.
-
-    Returns:
-        Sorted query (original query if sort_by is invalid).
-    """
-    if not sort_by:
-        return query
-    sort_by = str(sort_by).strip()
-    extra_columns = extra_columns or {}
-    allowed = {col.name for col in model.__table__.columns} | set(extra_columns.keys())
-    if sort_by not in allowed:
-        logger.warning("{bold}ApplySort{reset} Unknown sort column {cyan}%s{reset} for %s; ignoring",
-                       sort_by, getattr(model, "__name__", model))
-        return query
-    if sort_by in extra_columns:
-        column = extra_columns[sort_by]
-    else:
-        column = getattr(model, sort_by)
-    order = (sort_order or "").strip().lower()
-    if order == "desc":
-        return query.order_by(column.desc())
-    if order not in ("", "asc"):
-        logger.warning("{bold}ApplySort{reset} Unknown sort order {cyan}%s{reset}; defaulting to asc", sort_order)
-    return query.order_by(column.asc())
+from utils.query_utils import apply_sort
 
 
 # -----------------------------------------------------------------------------
@@ -686,56 +655,7 @@ def api_logs_clear():
 # -----------------------------------------------------------------------------
 # Sentinel value used to redact secrets in API responses. The UI echoes it back
 # unchanged; the server replaces it with the stored value before saving.
-SECRET_SENTINEL = "__ENDARR_REDACTED__"
-
-
-def redact_config_secrets(config: dict[str, Any]) -> dict[str, Any]:
-    """Return a copy of the config with secrets replaced by a sentinel.
-
-    Args:
-        config: Configuration dictionary.
-
-    Returns:
-        Deep copy with api_key/password fields redacted.
-    """
-    import copy
-    safe = copy.deepcopy(config)
-    for arr in safe.get("arrs", []) or []:
-        if isinstance(arr, dict) and arr.get("api_key"):
-            arr["api_key"] = SECRET_SENTINEL
-    for client in safe.get("download_clients", []) or []:
-        if isinstance(client, dict) and client.get("password"):
-            client["password"] = SECRET_SENTINEL
-    return safe
-
-
-def unredact_config_secrets(new_config: dict[str, Any]) -> None:
-    """Replace sentinel values in new_config with the stored secrets (in-place).
-
-    Clients renamed in the UI may carry an ``old_id`` field; it is used as a
-    fallback lookup so a rename does not wipe the stored credential, and the
-    field is stripped afterwards so it never reaches config.yaml.
-
-    Args:
-        new_config: Incoming configuration dictionary to fix up.
-    """
-    current = get_config()
-    current_arrs = {a.get("id"): a for a in (current.get("arrs", []) or []) if isinstance(a, dict)}
-    for arr in new_config.get("arrs", []) or []:
-        if not isinstance(arr, dict):
-            continue
-        old_id = arr.pop("old_id", None)
-        if arr.get("api_key") == SECRET_SENTINEL:
-            existing = current_arrs.get(arr.get("id")) or (current_arrs.get(old_id, {}) if old_id else {})
-            arr["api_key"] = existing.get("api_key", "")
-    current_clients = {c.get("id"): c for c in (current.get("download_clients", []) or []) if isinstance(c, dict)}
-    for client in new_config.get("download_clients", []) or []:
-        if not isinstance(client, dict):
-            continue
-        old_id = client.pop("old_id", None)
-        if client.get("password") == SECRET_SENTINEL:
-            existing = current_clients.get(client.get("id")) or (current_clients.get(old_id, {}) if old_id else {})
-            client["password"] = existing.get("password", "")
+from utils.config_secrets import SECRET_SENTINEL, redact_config_secrets, unredact_config_secrets
 
 
 @app.route("/api/v1/config", methods=["GET"])
@@ -1166,118 +1086,15 @@ def api_mark_torrent_imported(hash: str):
     finally:
         db.close()
 
-_arr_queue_cache: dict = {}
-_arr_queue_cache_ttl = 60
-
-
-def _arr_client_type(client) -> str:
-    arr_type = getattr(client, "_arr_type", None)
-    if arr_type in ("radarr", "sonarr", "lidarr"):
-        return arr_type
-    name = type(client).__name__.lower()
-    if "sonarr" in name:
-        return "sonarr"
-    if "lidarr" in name:
-        return "lidarr"
-    return "radarr"
-
-
-def _hinted_arr_types(title: str) -> set:
-    title_l = (title or "").lower()
-    types = set()
-    if re.search(r"\bs\d{2}e\d{2}\b", title_l):
-        types.add("sonarr")
-    if any(ext in title_l for ext in (".flac", ".mp3", ".aac", ".ogg")) or "album" in title_l:
-        types.add("lidarr")
-    if not types:
-        types.add("radarr")
-    return types
-
-
-def _titles_match(gn: str, norm_name: str) -> bool:
-    """Whether two normalised titles are close enough to be candidates."""
-    if not gn or not norm_name:
-        return False
-    g_episodes = {t for t in gn.split() if re.match(r'^s\d+e\d+$', t, re.I)}
-    n_episodes = {t for t in norm_name.split() if re.match(r'^s\d+e\d+$', t, re.I)}
-    if g_episodes and n_episodes and g_episodes != n_episodes:
-        return False
-    if gn == norm_name or gn in norm_name or norm_name in gn:
-        return True
-    g_tokens = set(gn.split())
-    n_tokens = set(norm_name.split())
-    return bool(g_tokens) and len(g_tokens & n_tokens) / len(g_tokens) >= 0.8
-
-
-def _get_cached_arr_queue(client) -> list:
-    key = getattr(client, "base_url", None) or id(client)
-    now = time.time()
-    entry = _arr_queue_cache.get(key)
-    if entry and now - entry[0] < _arr_queue_cache_ttl:
-        return entry[1]
-    try:
-        records = client.get_queue() or []
-    except Exception:
-        records = []
-    _arr_queue_cache[key] = (now, records)
-    return records
-
-
-def _arr_queue_fallback_candidates(db, download, norm_name: str, category=None) -> list:
-    """Build deferred grab candidates from matching *Arr queue items.
-
-    Grabs are not created here; they are created only when the user
-    confirms a candidate.
-    """
-    from utils.titles import normalize_release_title
-
-    clients = app.config.get("ARR_CLIENTS", {})
-    if not clients:
-        return []
-
-    selected = {}
-    if category:
-        for cid, c in clients.items():
-            if (
-                category == cid
-                or category == app.config.get("ARR_CLIENT_NAMES", {}).get(cid)
-                or str(category).lower() == _arr_client_type(c)
-            ):
-                selected[cid] = c
-    if not selected:
-        types = _hinted_arr_types(download.name or "")
-        selected = {
-            cid: c for cid, c in clients.items()
-            if _arr_client_type(c) in types
-        }
-    if not selected:
-        selected = clients
-
-    candidates = []
-    seen = set()
-    for client_id, client in selected.items():
-        arr_type = _arr_client_type(client)
-        for rec in _get_cached_arr_queue(client):
-            title = rec.get("title") or ""
-            gn = normalize_release_title(title)
-            if not gn or not _titles_match(gn, norm_name):
-                continue
-            queue_key = f"{client_id}:{rec.get('id', title)}"
-            if queue_key in seen:
-                continue
-            seen.add(queue_key)
-            candidates.append({
-                "kind": "queue",
-                "grab": None,
-                "id": queue_key,
-                "release_title": title,
-                "arr_name": arr_type,
-                "arr_id": client_id,
-                "queue_key": queue_key,
-                "grabbed_at": None,
-            })
-    return candidates[:20]
-
+from services.claim_grab import (
+    _arr_queue_cache,
+    _arr_queue_cache_ttl,
+    _arr_client_type,
+    _hinted_arr_types,
+    _titles_match,
+    _get_cached_arr_queue,
+    _arr_queue_fallback_candidates,
+)
 
 @app.route("/api/v1/torrents/<hash>/claim-grab", methods=["POST"])
 @require_apikey
