@@ -2,7 +2,7 @@
 import { validatePositiveInt, displayFormErrors, initNumericHelpers } from './configValidator.js'
 import { SettingsToolbar } from './SettingsToolbar.js'
 import { showToast, confirmAction, setupFieldErrorClearing } from './ui-helpers.js'
-import { escapeHtml, formatDate, consoleDebug } from './utils.js'
+import { escapeHtml, formatDate, consoleDebug, getApiKey } from './utils.js'
 
 /**
  * Initialise the Watchdog settings page.
@@ -148,6 +148,93 @@ export function initWatchdogForm(loadConfig, saveConfig) {
     }
 
     /**
+     * Refresh dry-run, stalled-import, and deletion audit panels.
+     * @returns {Promise<void>}
+     */
+    async function refreshTools() {
+        const key = getApiKey()
+        if (!key) return
+        const dryEl = document.getElementById('dryRunPending')
+        const stalledEl = document.getElementById('stalledImports')
+        const auditEl = document.getElementById('deletionAudit')
+        try {
+            const [dryRes, stalledRes, delRes] = await Promise.all([
+                fetch('/api/v1/dry_run_pending', { headers: { 'X-Api-Key': key } }),
+                fetch('/api/v1/stalled_imports', { headers: { 'X-Api-Key': key } }),
+                fetch('/api/v1/deletions?limit=20', { headers: { 'X-Api-Key': key } }),
+            ])
+            const dryData = dryRes.ok ? await dryRes.json() : { watchdogs: [] }
+            const stalledData = stalledRes.ok ? await stalledRes.json() : { watchdogs: [] }
+            const delData = delRes.ok ? await delRes.json() : { items: [] }
+
+            const dryPending = (dryData.watchdogs || []).flatMap((w) => w.pending || [])
+            dryEl.innerHTML = dryPending.length
+                ? dryPending.map((p) => `<div>${escapeHtml(p.name)} (${escapeHtml(p.reason)})</div>`).join('')
+                : '<div class="placeholder-text">None</div>'
+
+            const stalled = (stalledData.watchdogs || []).flatMap((w) => w.stalled || [])
+            stalledEl.innerHTML = stalled.length
+                ? stalled.map((s) => `<div>${escapeHtml(s.name)}</div>`).join('')
+                : '<div class="placeholder-text">None</div>'
+
+            const items = delData.items || []
+            auditEl.innerHTML = items.length
+                ? items.map((i) => `<div>${escapeHtml(i.name)} - ${escapeHtml(i.delete_reason || '')} (${formatDate(i.deleted_at)})</div>`).join('')
+                : '<div class="placeholder-text">None</div>'
+        } catch (err) {
+            if (dryEl) dryEl.textContent = `Error: ${err.message}`
+        }
+    }
+
+    document.getElementById('refreshToolsBtn')?.addEventListener('click', refreshTools)
+
+    document.getElementById('backupConfigBtn')?.addEventListener('click', async () => {
+        const key = getApiKey()
+        if (!key) return
+        try {
+            const resp = await fetch('/api/v1/config/backup', { headers: { 'X-Api-Key': key } })
+            if (!resp.ok) throw new Error('Backup failed')
+            const blob = await resp.blob()
+            const url = URL.createObjectURL(blob)
+            const a = document.createElement('a')
+            a.href = url
+            a.download = 'config.yaml'
+            a.click()
+            URL.revokeObjectURL(url)
+            showToast('Config backed up', 'success')
+        } catch (err) {
+            showToast(`Error: ${err.message}`, 'error')
+        }
+    })
+
+    document.getElementById('restoreConfigBtn')?.addEventListener('click', async () => {
+        const key = getApiKey()
+        const fileInput = document.getElementById('restoreConfigFile')
+        if (!key || !fileInput?.files?.length) return
+        const statusEl = document.getElementById('configStatus')
+        try {
+            const formData = new FormData()
+            formData.append('file', fileInput.files[0])
+            const resp = await fetch('/api/v1/config/restore', {
+                method: 'POST',
+                headers: { 'X-Api-Key': key },
+                body: formData,
+            })
+            const data = await resp.json().catch(() => ({}))
+            if (resp.ok) {
+                if (statusEl) statusEl.textContent = data.message || 'Restored'
+                showToast('Config restored', 'success')
+            } else {
+                if (statusEl) statusEl.textContent = data.error || 'Restore failed'
+                showToast(data.error || 'Restore failed', 'error')
+            }
+        } catch (err) {
+            if (statusEl) statusEl.textContent = `Error: ${err.message}`
+            showToast(`Error: ${err.message}`, 'error')
+        }
+    })
+
+    /**
      * Load configuration and populate the form.
      * @returns {Promise<void>}
      */
@@ -156,6 +243,7 @@ export function initWatchdogForm(loadConfig, saveConfig) {
         const watchdog = config.watchdog || {}
         intervalInput.value = watchdog.interval_seconds || 900
         await renderInstances()
+        await refreshTools()
         initNumericHelpers(document.querySelector('#pageContent'))
         setupFieldErrorClearing(document.querySelector('#pageContent'))
     }

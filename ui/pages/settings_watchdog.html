@@ -32,3 +32,29 @@
         <div class="error-message" id="watchdogIntervalError" style="display: none;" role="alert"></div>
     </div>
 </div>
+<!-- Tools & Audit Section -->
+<div class="settings-section" aria-labelledby="watchdog-tools-heading">
+    <h2 id="watchdog-tools-heading">Tools &amp; Audit</h2>
+    <p class="section-note">Dry-run pending deletions, stalled imports, deletion audit, and config backup/restore.</p>
+
+    <div class="form-grid">
+        <button type="button" id="refreshToolsBtn" class="action-btn">Refresh Status</button>
+    </div>
+
+    <h3>Dry-Run Pending Deletions</h3>
+    <div id="dryRunPending" class="placeholder-text">Loading...</div>
+
+    <h3>Stalled Imports</h3>
+    <div id="stalledImports" class="placeholder-text">Loading...</div>
+
+    <h3>Recent Deletions</h3>
+    <div id="deletionAudit" class="placeholder-text">Loading...</div>
+
+    <h3>Config Backup / Restore</h3>
+    <div class="form-grid">
+        <button type="button" id="backupConfigBtn" class="action-btn">Backup Config</button>
+        <input type="file" id="restoreConfigFile" accept=".yaml,.yml">
+        <button type="button" id="restoreConfigBtn" class="action-btn">Restore Config</button>
+    </div>
+    <div id="configStatus" class="placeholder-text"></div>
+</div>
