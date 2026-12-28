@@ -11,12 +11,6 @@ _PROTECTED_TRAILING = {
     "h264", "h265", "x264", "x265", "hevc", "aac", "ac3", "ddp", "dd",
     "hdr", "repack", "proper", "remux", "rerip", "real", "readnfo",
     "extended", "uncut", "unrated", "directors", "cut", "final",
-    # Streaming sources / providers that can legitimately trail a title.
-    "hulu", "netflix", "amazon", "prime", "disney", "max", "peacock",
-    "paramount", "apple", "hbo", "showtime", "starz", "crunchyroll",
-    "funimation", "tubi", "pluto", "roku", "vrv", "atvp", "dsnp",
-    "pcok", "nf", "amzn", "dplus", "dsny", "stan", "binge", "itv",
-    "bbc", "all4", "channel4", "now", "sky", "virgin",
 }
 
 
@@ -26,7 +20,7 @@ def _strip_trailing_scene_group(title: str) -> str:
     A trailing dash token is treated as a scene group only when it contains
     an uppercase letter and is not a common quality term.
     """
-    match = re.search(r'[-_.\s]\s*([A-Za-z][A-Za-z0-9]*)\s*$', title)
+    match = re.search(r'[-_.]\s*([A-Za-z][A-Za-z0-9]*)\s*$', title)
     if not match:
         return title
     token = match.group(1)

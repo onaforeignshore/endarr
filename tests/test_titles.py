@@ -39,13 +39,12 @@ def test_space_separated_group_removed():
 def test_normal_title_preserved():
     assert n("The Matrix 1999") == "the matrix 1999"
 
-def test_bae_group_removed_space_and_dash():
-    assert n("Married At First Sight S15E14 720p WEB h264 BAE") == \
-        "married at first sight s15e14 720p web h264"
+def test_bae_group_removed_dash_only():
+    # Conservative rule: unlisted groups are stripped only when attached by
+    # a dash/dot/underscore, so space-separated tokens stay by default.
     assert n("Married At First Sight S15E14 720p WEB h264-BAE") == \
         "married at first sight s15e14 720p web h264"
-    assert n("Married At First Sight S15E14 720p WEB h264 BAE") == \
-        n("Married At First Sight S15E14 720p WEB h264-BAE")
+    assert "bae" in n("Married At First Sight S15E14 720p WEB h264 BAE")
 
 
 def test_source_token_hulu_preserved():
@@ -63,6 +62,7 @@ def test_mixed_case_group_stripped():
     assert n("Movie 2024 720p WEB h264 KOMPOST") == "movie 2024 720p web h264"
 
 
-def test_bae_group_stripped_preserves_hulu():
+def test_conservative_preserves_space_tokens():
     assert n("Movie 2024 720p WEB h264 HULU") == "movie 2024 720p web h264 hulu"
+    assert "bae" in n("Movie 2024 720p WEB h264 BAE")
     assert n("Movie 2024 720p WEB h264-BAE") == "movie 2024 720p web h264"
