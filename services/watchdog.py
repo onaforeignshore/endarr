@@ -1,5 +1,6 @@
 """Watchdog service: periodically scans download client and enforces policies."""
 
+import difflib
 import logging
 import re
 import threading
@@ -909,6 +910,20 @@ class Watchdog:
                     if len(common) >= len(grab_tokens) * 0.8:
                         matched_grab = g
                         break
+            # Fuzzy pass – handle slightly differing release names for ignored torrents.
+            if not matched_grab:
+                torrent_episodes = {t for t in normalized_name.split() if re.match(r'^s\d+e\d+$', t, re.I)}
+                best_ratio = 0.0
+                for g in grabs:
+                    grab_norm = normalize_release_title(g.release_title)
+                    grab_episodes = {t for t in grab_norm.split() if re.match(r'^s\d+e\d+$', t, re.I)}
+                    if torrent_episodes and grab_episodes and torrent_episodes != grab_episodes:
+                        continue
+                    ratio = difflib.SequenceMatcher(None, normalized_name, grab_norm).ratio()
+                    if ratio >= 0.85 and ratio > best_ratio:
+                        best_ratio = ratio
+                        matched_grab = g
+
             if matched_grab:
                 # Guard: only assign grab_id if it is not already used by another download.
                 existing = db.query(Download).filter(Download.grab_id == matched_grab.id).first()
