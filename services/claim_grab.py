@@ -2,10 +2,7 @@
 
 import re
 import xmlrpc.client
-try:
-    from deluge_client import FailedToReconnectException
-except Exception:
-    FailedToReconnectException = Exception
+from deluge_client import FailedToReconnectException
 import time
 from typing import Any, Dict, Optional
 

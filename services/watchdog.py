@@ -4,10 +4,7 @@ import logging
 import re
 import threading
 import xmlrpc.client
-try:
-    from deluge_client import FailedToReconnectException
-except Exception:
-    FailedToReconnectException = Exception
+from deluge_client import FailedToReconnectException
 from concurrent.futures import ThreadPoolExecutor
 import time
 from typing import Any, Dict, List, Optional
