@@ -153,11 +153,11 @@ class Watchdog:
         def fetch_all(h):
             try:
                 files = (True, self.download_client.get_torrent_files(h))
-            except Exception as exc:
+            except RUNTIME_ERRORS as exc:
                 files = (False, exc)
             try:
                 trackers = (True, self.download_client.get_torrent_trackers(h))
-            except Exception as exc:
+            except RUNTIME_ERRORS as exc:
                 trackers = (False, exc)
             return h, files, trackers
 
@@ -196,7 +196,7 @@ class Watchdog:
             raise value
         try:
             value = fetch(torrent_hash)
-        except Exception as exc:
+        except RUNTIME_ERRORS as exc:
             cache[torrent_hash] = (False, exc)
             raise
         cache[torrent_hash] = (True, value)
@@ -283,7 +283,7 @@ class Watchdog:
                         self._handle_new_torrent_impl(db, t)
                     else:
                         self._handle_existing_torrent_impl(db, t)
-                except Exception as e:
+                except (RUNTIME_ERRORS + (SQLAlchemyError,)) as e:
                     self.logger.exception(
                         "{bold}Watchdog{reset} Error processing torrent %s: %s",
                         torrent_hash, e
@@ -628,7 +628,7 @@ class Watchdog:
         """Process a new torrent, committing once on success."""
         try:
             self._handle_new_torrent_impl(db, torrent_info)
-        except Exception:
+        except (RUNTIME_ERRORS + (SQLAlchemyError,)):
             db.rollback()
             raise
         else:
