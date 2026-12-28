@@ -187,6 +187,7 @@ class Watchdog:
                 try:
                     if torrent_hash not in known_hashes:
                         self._handle_new_torrent(db, t)
+                        db.commit()
                     else:
                         self._handle_existing_torrent(db, t)
                 except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SQLAlchemyError) as e:
@@ -616,7 +617,6 @@ class Watchdog:
                     import_completed_at=None,
                 )
                 db.add(download)
-                db.commit()
                 return
 
             # Check if this grab_id is already used by another download
@@ -641,7 +641,6 @@ class Watchdog:
                     import_completed_at=import_completed_at,
                 )
                 db.add(download)
-                db.commit()
                 return
 
             grab_id = grab.id
@@ -680,7 +679,6 @@ class Watchdog:
                 self._delete_if_dangerous(db, download, files, name, grab)
             except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SQLAlchemyError) as e:
                 self.logger.error("{bold}Watchdog{reset} File scan failed for {cyan}%s{reset}: %s", torrent_hash, e)
-            db.commit()
         else:
             self.logger.warning("{bold}Watchdog{reset} No matching grab for {cyan}%s{reset} – marking as ignored", name)
             download = Download(
@@ -696,7 +694,6 @@ class Watchdog:
                 import_completed_at=import_completed_at,
             )
             db.add(download)
-            db.commit()
 
 
     def _handle_existing_torrent(self, db, torrent_info: Dict[str, Any]) -> None:
@@ -1278,6 +1275,7 @@ class Watchdog:
         deleted = db.query(PendingImport).filter(PendingImport.created_at < cutoff).delete()
         if deleted:
             self.logger.info("{bold}Watchdog{reset} Cleaned up {cyan}%d{reset} stale pending imports", deleted)
+
 
     def _trigger_search(self, db, download: Download, torrent_info: Dict[str, Any], delete_reason: str) -> None:
         """Trigger a search in the *Arr for a replacement."""
