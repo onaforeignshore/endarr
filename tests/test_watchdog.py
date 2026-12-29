@@ -1396,3 +1396,51 @@ def test_stalled_import_not_detected_when_recent(watchdog, db_session):
     watchdog._handle_existing_torrent(db_session, torrent_info)
 
     assert not any(e["hash"] == "stallimp2" for e in watchdog._stalled_imports)
+
+
+def test_handle_existing_torrent_resets_stale_timers_on_reappear(watchdog, db_session):
+    now = time.time()
+    watchdog.config["problematic_torrents"] = {
+        "availability_enabled": True,
+        "availability_seconds": 1,
+        "policy_blacklist": False,
+        "slow_speed_enabled": True,
+        "slow_speed_kb": 5,
+        "slow_speed_duration": 1,
+    }
+    dl = Download(
+        hash="reappear1",
+        ignored=False,
+        deleted_at=now - 100,
+        delete_reason="problematic_availability",
+        availability_zero_since=now - 100000,
+        speed_below_threshold_since=now - 100000,
+    )
+    db_session.add(dl)
+    db_session.commit()
+
+    torrent_info = {
+        "hash": "reappear1",
+        "name": "Reappearing Torrent",
+        "category": "",
+        "save_path": "/downloads",
+        "total_size": 1024,
+        "added_on": now,
+        "progress": 0.5,
+        "num_seeds": 0,
+        "num_peers": 0,
+        "dlspeed": 1024,
+    }
+    watchdog._handle_existing_torrent(db_session, torrent_info)
+
+    assert dl.deleted_at is None
+    assert dl.delete_reason is None
+    # The stale timer is gone: availability starts fresh from this cycle
+    # (there are zero seeds/peers, so it is stamped now, not left at the
+    # old value), and the speed timer is cleared.
+    assert dl.availability_zero_since is not None
+    assert dl.availability_zero_since >= now - 1
+    # Speed is below threshold, so it is stamped fresh this cycle rather
+    # than keeping the stale value.
+    assert dl.speed_below_threshold_since is not None
+    assert dl.speed_below_threshold_since >= now - 1
