@@ -219,7 +219,6 @@ export function initBlacklistPage() {
         filterConfig: false,
         addButton: { text: 'Add Entry', onClick: () => openAddBlacklistModal() },
         toolbarHeader: `<div class="bulk-actions" style="display:flex;gap:8px;align-items:center;margin-right:12px;">
-            <input type="checkbox" class="bulk-select-all" aria-label="Select all on page" />
             <button id="blacklistBulkDelete" class="toolbar-btn" disabled><i class="fas fa-trash-alt"></i> Remove</button>
             <span id="blacklistBulkCount" class="total-records">0 selected</span>
         </div>`,

@@ -71,7 +71,6 @@ export function initQueuePage() {
         defaultFilters: { status: 'active' },
         filterConfig: { type: 'category' },
         toolbarHeader: `<div class="bulk-actions" style="display:flex;gap:8px;align-items:center;margin-right:12px;">
-            <input type="checkbox" class="bulk-select-all" aria-label="Select all on page" />
             <button id="queueBulkMarkImported" class="toolbar-btn" disabled><i class="fas fa-check-circle"></i> Mark as Imported</button>
             <button id="queueBulkDelete" class="toolbar-btn" disabled><i class="fas fa-trash-alt"></i> Delete</button>
             <button id="queueBulkBlacklist" class="toolbar-btn" disabled><i class="fas fa-ban"></i> Blacklist</button>
