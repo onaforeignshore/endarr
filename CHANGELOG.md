@@ -1,3 +1,9 @@
+## [Unreleased]
+
+### Fixed
+
+- **Reappearing torrents no longer inherit stale timers** – when a previously deleted torrent reappeared in the download client, Endarr cleared `deleted_at` but kept the old `availability_zero_since` and `speed_below_threshold_since` values, so it could be deleted within seconds of re-adding. Those timers are now reset on reappearance, and the new torrent starts a fresh availability/speed window.
+
 ## [0.3.0] - 2026-12-29
 
 ### Changed

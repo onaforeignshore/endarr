@@ -895,6 +895,11 @@ class Watchdog:
         if download.deleted_at and not download.ignored:
             download.deleted_at = None
             download.delete_reason = None
+            # A reappearing torrent gets a fresh availability/speed timer;
+            # otherwise stale timers from its previous life can delete it
+            # within seconds of re-adding.
+            download.availability_zero_since = None
+            download.speed_below_threshold_since = None
             self.logger.info("{bold}Watchdog{reset} Torrent {cyan}%s{reset} reappeared in client – undeleting", name)
 
         # Re-check ignored torrents
