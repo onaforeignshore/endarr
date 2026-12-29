@@ -28,15 +28,16 @@ from models.database import SessionLocal, init_db
 from models.downloads import Download
 from models.grabs import Grab
 from services.arr_client import LidarrClient, RadarrClient, SonarrClient
+import xmlrpc.client
+
 from services.deluge import DelugeClient
-from deluge_client import FailedToReconnectException
 from services.download_client import DownloadClient
 from services.flood import FloodClient
 from services.qbittorrent import QBittorrentClient
 from services.rtorrent import RTorrentClient
 from services.transmission import TransmissionClient
 from services.utorrent import UTorrentClient
-from services.watchdog import Watchdog
+from services.watchdog import Watchdog, RUNTIME_ERRORS
 from sqlalchemy import func, text
 from sqlalchemy.exc import SQLAlchemyError
 from utils.logging import setup_logging
@@ -83,6 +84,10 @@ from utils.query_utils import apply_sort
 # Flask app initialisation
 # -----------------------------------------------------------------------------
 app = Flask(__name__)
+
+# Lock serialising restore vs. readers of module-level watchdog/client lists.
+_restore_lock = threading.RLock()
+SCAN_LOCK_TIMEOUT = 10
 
 # Load configuration
 config_path = os.getenv("ENDARR_CONFIG_PATH", "/app/config.yaml")
@@ -189,7 +194,7 @@ def _load_arr_clients(config):
                     detected = arr_client.detect_api_version()
                     logger.info("{bold}ArrClient{reset} Detected {cyan}%s{reset} API version {cyan}%s{reset}",
                                 arr.get("name", client_id), detected)
-                except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, xmlrpc.client.Fault, xmlrpc.client.ProtocolError, FailedToReconnectException) as e:  # pragma: no cover - defensive
+                except RUNTIME_ERRORS as e:  # pragma: no cover - defensive
                     logger.warning("{bold}ArrClient{reset} API version detection failed for {cyan}%s{reset}: %s",
                                    arr.get("name", client_id), e)
             arr_client._arr_type = arr_type
@@ -203,35 +208,19 @@ def _load_arr_clients(config):
     return arr_clients, arr_names
 
 
-init_db()
-logger.info("{bold}Database{reset} Initialized")
+def _build_download_clients(config, arr_clients):
+    """Build download client instances and (unstarted) watchdogs from config."""
+    download_clients = config.get("download_clients", []) or []
+    enabled_download_clients = [dl for dl in download_clients if dl.get("enabled", True)]
 
-# First-boot API key generation
-webhook_key = ensure_webhook_key(config, config_path)
-config["webhook_key"] = webhook_key
-app.config["ENDARR_CONFIG"] = config
-if not webhook_key:
-    logger.warning("{bold}Config{reset} No webhook_key configured - API and webhooks are UNAUTHENTICATED until one is set.")
+    client_instances = []
+    client_instances_by_name = {}
+    watchdogs = []
 
-# -----------------------------------------------------------------------------
-# Load ARR clients
-# -----------------------------------------------------------------------------
-arr_clients, arr_names = _load_arr_clients(config)
-app.config["ARR_CLIENTS"] = arr_clients
-app.config["ARR_CLIENT_NAMES"] = arr_names
+    if not enabled_download_clients:
+        logger.warning("{bold}DownloadClient{reset} No enabled download client found. Watchdog will not start.")
+        return client_instances, client_instances_by_name, watchdogs
 
-# -----------------------------------------------------------------------------
-# Download clients and watchdogs
-# -----------------------------------------------------------------------------
-download_clients = config.get("download_clients", [])
-enabled_download_clients = [dl for dl in download_clients if dl.get("enabled", True)]
-
-watchdogs: list[Watchdog] = []
-client_instances: list[DownloadClient] = []
-
-if not enabled_download_clients:
-    logger.warning("{bold}DownloadClient{reset} No enabled download client found. Watchdog will not start.")
-else:
     for client_config in enabled_download_clients:
         client_type = client_config.get("type")
         client: DownloadClient | None = None
@@ -294,6 +283,8 @@ else:
 
         if client:
             client_instances.append(client)
+            name = client_config.get("name", client_config.get("id", "unknown"))
+            client_instances_by_name[name] = client
 
             # Determine interval: client override or global
             client_interval = client_config.get("watchdog_interval")
@@ -301,23 +292,46 @@ else:
                 watchdog_cfg = config.get("watchdog", {})
                 client_interval = int(watchdog_cfg.get("interval_seconds", 900))
 
-            w = Watchdog(config, client, app.config["ARR_CLIENTS"],
+            w = Watchdog(config, client, arr_clients,
                          client_interval,
                          client_config.get("name", client_config.get("id")),
                          client_id=client_config.get("id"))
-            w.start()
             watchdogs.append(w)
 
-            logger.info("{bold}Watchdog{reset} Started for {cyan}%s{reset} (interval={cyan}%d{reset}s)",
-                        client_config.get("name"), client_interval)
+    return client_instances, client_instances_by_name, watchdogs
+
+
+init_db()
+logger.info("{bold}Database{reset} Initialized")
+
+# First-boot API key generation
+webhook_key = ensure_webhook_key(config, config_path)
+config["webhook_key"] = webhook_key
+app.config["ENDARR_CONFIG"] = config
+if not webhook_key:
+    logger.warning("{bold}Config{reset} No webhook_key configured - API and webhooks are UNAUTHENTICATED until one is set.")
+
+# -----------------------------------------------------------------------------
+# Load ARR clients
+# -----------------------------------------------------------------------------
+arr_clients, arr_names = _load_arr_clients(config)
+app.config["ARR_CLIENTS"] = arr_clients
+app.config["ARR_CLIENT_NAMES"] = arr_names
+
+# -----------------------------------------------------------------------------
+# Download clients and watchdogs
+# -----------------------------------------------------------------------------
+client_instances, client_instances_by_name, watchdogs = _build_download_clients(
+    config, app.config["ARR_CLIENTS"]
+)
+for w in watchdogs:
+    w.start()
+    logger.info("{bold}Watchdog{reset} Started for {cyan}%s{reset} (interval={cyan}%d{reset}s)",
+                w.name, w.interval)
 
 # Store client instances and watchdogs for webhook access
 app.config["CLIENT_INSTANCES"] = client_instances
 app.config["WATCHDOGS"] = watchdogs
-client_instances_by_name = {}
-for client_config, client in zip(enabled_download_clients, client_instances, strict=False):
-    name = client_config.get("name", client_config.get("id", "unknown"))
-    client_instances_by_name[name] = client
 app.config["CLIENT_INSTANCES_BY_NAME"] = client_instances_by_name
 
 # -----------------------------------------------------------------------------
@@ -330,20 +344,23 @@ def start_health_checker() -> None:
     """Start a background thread to periodically check download and ARR client health."""
     def health_check_loop() -> None:
         while True:
+            with _restore_lock:
+                current_clients = dict(app.config.get("CLIENT_INSTANCES_BY_NAME", client_instances_by_name))
+                arr_clients = dict(app.config.get("ARR_CLIENTS", {}))
             # Check download clients
-            for name, client in client_instances_by_name.items():
+            for name, client in current_clients.items():
                 try:
                     client.get_torrents()
                     app.config['CLIENT_HEALTH'][name] = True
-                except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, xmlrpc.client.Fault, xmlrpc.client.ProtocolError, FailedToReconnectException) as e:
+                except RUNTIME_ERRORS as e:
                     app.config['CLIENT_HEALTH'][name] = False
                     logger.warning("{bold}HealthChecker{reset} Download client {cyan}%s{reset} unhealthy: %s", name, e)
 
             # Check ARR clients
-            for arr_id, arr_client in app.config['ARR_CLIENTS'].items():
+            for arr_id, arr_client in arr_clients.items():
                 try:
                     app.config['ARR_HEALTH'][arr_id] = arr_client.health()
-                except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, xmlrpc.client.Fault, xmlrpc.client.ProtocolError, FailedToReconnectException) as e:
+                except RUNTIME_ERRORS as e:
                     app.config['ARR_HEALTH'][arr_id] = False
                     logger.warning("{bold}HealthChecker{reset} ARR client {cyan}%s{reset} unhealthy: %s", arr_id, e)
 
@@ -360,7 +377,9 @@ start_health_checker()
 def shutdown_gracefully(signum: int, frame: Any) -> None:
     """Handle SIGTERM/SIGINT to stop watchdogs and exit cleanly."""
     logger.info("{bold}Shutdown{reset} Received signal, stopping watchdogs...")
-    for w in watchdogs:
+    with _restore_lock:
+        current_watchdogs = list(watchdogs)
+    for w in current_watchdogs:
         w.stop()
     SessionLocal.remove()
     logger.info("{bold}Shutdown{reset} Complete")
@@ -392,8 +411,9 @@ def save_config(config_dict: dict[str, Any]) -> None:
         save_yaml_config(config_dict, config_path)
         app.config["ENDARR_CONFIG"] = config_dict
         # Keep running watchdogs in sync with the saved config
-        for w in watchdogs:
-            w.config = config_dict
+        with _restore_lock:
+            for w in list(watchdogs):
+                w.config = config_dict
         logger.info("{bold}Config{reset} Saved to {cyan}%s{reset}", config_path)
     except (OSError, ValueError, KeyError, yaml.YAMLError) as e:
         logger.exception("{bold}Config{reset} {red}[ERROR]{reset} Failed to save config to %s: %s", config_path, e)
@@ -471,13 +491,15 @@ def api_status():
     config = get_config()
 
     download_clients_status = []
+    with _restore_lock:
+        watchdogs_snapshot = list(watchdogs)
     for client_config in config.get("download_clients", []):
         if not client_config.get("enabled", True):
             continue
         client_name = client_config.get("name", client_config.get("id", "Unknown"))
 
         # Find corresponding watchdog
-        watchdog_instance = next((w for w in watchdogs if w.name == client_name), None)
+        watchdog_instance = next((w for w in watchdogs_snapshot if w.name == client_name), None)
 
         connected = app.config['CLIENT_HEALTH'].get(client_name, False)
         interval = watchdog_instance.interval if watchdog_instance else 0
@@ -853,7 +875,7 @@ def api_test_arr():
         else:
             logger.warning("{bold}API{reset} {yellow}[FAIL]{reset} Connection to %s at %s failed", arr_type, url)
             return jsonify({"status": "error", "message": "Invalid API key or unreachable"}), 400
-    except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, xmlrpc.client.Fault, xmlrpc.client.ProtocolError, FailedToReconnectException) as e:
+    except RUNTIME_ERRORS as e:
         logger.exception("{bold}API{reset} {red}[ERROR]{reset} Test connection to %s at %s failed: %s", arr_type, url, e)
         return jsonify({"status": "error", "message": str(e)}), 500
 
@@ -892,7 +914,7 @@ def api_test_download_client():
             if resp2.status_code != 200:
                 return jsonify({"error": "Failed to fetch torrents"}), 400
             return jsonify({"status": "ok"}), 200
-        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, xmlrpc.client.Fault, xmlrpc.client.ProtocolError, FailedToReconnectException) as e:
+        except RUNTIME_ERRORS as e:
             logger.exception("Test download client failed")
             return jsonify({"error": str(e)}), 400
 
@@ -913,7 +935,7 @@ def api_test_download_client():
             )
             client.get_session()
             return jsonify({"status": "ok"}), 200
-        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, xmlrpc.client.Fault, xmlrpc.client.ProtocolError, FailedToReconnectException) as e:
+        except RUNTIME_ERRORS as e:
             logger.exception("Test download client failed")
             return jsonify({"error": str(e)}), 400
 
@@ -928,7 +950,7 @@ def api_test_download_client():
             client = DelugeRPCClient(host, port, username, password, timeout=10)
             client.connect()
             return jsonify({"status": "ok"}), 200
-        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, xmlrpc.client.Fault, xmlrpc.client.ProtocolError, FailedToReconnectException) as e:
+        except RUNTIME_ERRORS as e:
             logger.exception("Test download client failed")
             return jsonify({"error": str(e)}), 400
 
@@ -944,7 +966,7 @@ def api_test_download_client():
             server = xmlrpc.client.ServerProxy(url)
             server.system.listMethods()
             return jsonify({"status": "ok"}), 200
-        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, xmlrpc.client.Fault, xmlrpc.client.ProtocolError, FailedToReconnectException) as e:
+        except RUNTIME_ERRORS as e:
             logger.exception("Test download client failed")
             return jsonify({"error": str(e)}), 400
 
@@ -972,7 +994,7 @@ def api_test_download_client():
             resp2 = session.get(list_url, params=params, auth=(username, password), timeout=10)
             resp2.raise_for_status()
             return jsonify({"status": "ok"}), 200
-        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, xmlrpc.client.Fault, xmlrpc.client.ProtocolError, FailedToReconnectException) as e:
+        except RUNTIME_ERRORS as e:
             logger.exception("Test download client failed")
             return jsonify({"error": str(e)}), 400
 
@@ -997,7 +1019,7 @@ def api_test_download_client():
             torrents_resp = session.get(f"{base_url}/torrents", timeout=10)
             torrents_resp.raise_for_status()
             return jsonify({"status": "ok"}), 200
-        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, xmlrpc.client.Fault, xmlrpc.client.ProtocolError, FailedToReconnectException) as e:
+        except RUNTIME_ERRORS as e:
             logger.exception("Test download client failed")
             return jsonify({"error": str(e)}), 400
 
@@ -1247,7 +1269,7 @@ def api_claim_torrent_grab(hash: str):
         db.commit()
         logger.info("{bold}API{reset} Claimed grab {cyan}%d{reset} for ignored torrent {cyan}%s{reset}", grab.id, hash)
         return jsonify({"status": "ok", "grab_id": grab.id}), 200
-    except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SQLAlchemyError) as e:
+    except RUNTIME_ERRORS + (SQLAlchemyError,) as e:
         db.rollback()
         logger.exception("Failed to claim grab for %s: %s", hash, e)
         return jsonify({"error": str(e)}), 500
@@ -1281,7 +1303,7 @@ def api_delete_torrent(hash: str):
 
         logger.info("{bold}API{reset} Deleted torrent {cyan}%s{reset} manually by %s", hash, request.remote_addr)
         return jsonify({"status": "ok"}), 200
-    except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SQLAlchemyError) as e:
+    except RUNTIME_ERRORS + (SQLAlchemyError,) as e:
         logger.exception("Failed to delete torrent %s: %s", hash, e)
         db.rollback()
         return jsonify({"error": str(e)}), 500
@@ -1317,7 +1339,7 @@ def api_batch_delete_torrents():
             download.deleted_at = time.time()
             download.delete_reason = "manual_batch"
             deleted += 1
-        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SQLAlchemyError) as e:
+        except RUNTIME_ERRORS + (SQLAlchemyError,) as e:
             logger.exception("Batch delete failed for %s", h)
             failed.append({"hash": h, "error": str(e)})
 
@@ -1756,7 +1778,7 @@ def api_force_watchdog_scan():
         try:
             target_watchdog._cycle()
             logger.info("{bold}Watchdog{reset} Manual scan completed for {cyan}%s{reset}", target_watchdog.name)
-        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SQLAlchemyError):
+        except RUNTIME_ERRORS + (SQLAlchemyError,):
             logger.exception("{bold}Watchdog{reset} Manual scan failed for {cyan}%s{reset}", target_watchdog.name)
     threading.Thread(target=run_cycle, daemon=True).start()
     return jsonify({"status": "ok", "message": f"Scan triggered for {target_watchdog.name}"}), 200
@@ -1928,6 +1950,100 @@ def api_config_backup():
     return send_file(config_path, as_attachment=True, download_name=filename, mimetype="text/yaml")
 
 
+def _apply_runtime_config(new_config: dict[str, Any]) -> None:
+    """Swap in-memory config, Arr clients, download clients and watchdogs.
+
+    Builds all new objects first, so a failure during construction leaves the
+    running system untouched. Acquires ``_restore_lock`` for the whole swap so
+    readers cannot observe a half-swapped state. On any failure after the old
+    watchdogs have been stopped, the partially started new watchdogs are stopped
+    and the previous in-memory state is restored.
+    """
+    # Build replacements first (no side effects on failure).
+    new_arr_clients, new_arr_names = _load_arr_clients(new_config)
+    new_client_instances, new_clients_by_name, new_watchdogs = _build_download_clients(
+        new_config, new_arr_clients
+    )
+
+    with _restore_lock:
+        # Snapshot previous state for rollback.
+        old_config = app.config.get("ENDARR_CONFIG")
+        old_arr_clients = app.config.get("ARR_CLIENTS")
+        old_arr_names = app.config.get("ARR_CLIENT_NAMES")
+        old_watchdogs = list(watchdogs)
+        old_client_instances = list(client_instances)
+        old_clients_by_name = dict(client_instances_by_name)
+        old_health_clients = app.config.get("CLIENT_HEALTH", {})
+        old_health_arr = app.config.get("ARR_HEALTH", {})
+
+        acquired_locks = []
+        try:
+            # Wait for any in-flight scan to finish, then stop old watchdogs.
+            scan_lock_timeout = SCAN_LOCK_TIMEOUT
+            for w in old_watchdogs:
+                lock = getattr(w, "_scan_lock", None)
+                if isinstance(lock, type(threading.Lock())):
+                    if lock.acquire(timeout=scan_lock_timeout):
+                        acquired_locks.append(lock)
+                    else:
+                        logger.warning(
+                            "{bold}Config{reset} Timed out waiting for watchdog {cyan}%s{reset} scan to finish; proceeding anyway",
+                            getattr(w, "name", w),
+                        )
+            for w in old_watchdogs:
+                w.stop()
+
+            # Start replacements before swapping so a start failure rolls back.
+            for w in new_watchdogs:
+                w.start()
+
+            app.config["ENDARR_CONFIG"] = new_config
+            app.config["ARR_CLIENTS"] = new_arr_clients
+            app.config["ARR_CLIENT_NAMES"] = new_arr_names
+            watchdogs[:] = new_watchdogs
+            client_instances[:] = new_client_instances
+            client_instances_by_name.clear()
+            client_instances_by_name.update(new_clients_by_name)
+            app.config["CLIENT_INSTANCES"] = client_instances
+            app.config["CLIENT_INSTANCES_BY_NAME"] = client_instances_by_name
+            app.config["WATCHDOGS"] = watchdogs
+            app.config["CLIENT_HEALTH"] = {}
+            app.config["ARR_HEALTH"] = {}
+        except Exception:
+            # Clean up any (partially) started new watchdogs.
+            for w in new_watchdogs:
+                try:
+                    w.stop()
+                except Exception:
+                    pass
+            # Restart the previous watchdogs.
+            for w in old_watchdogs:
+                try:
+                    w.start()
+                except Exception:
+                    pass
+            # Restore previous in-memory state.
+            app.config["ENDARR_CONFIG"] = old_config
+            app.config["ARR_CLIENTS"] = old_arr_clients
+            app.config["ARR_CLIENT_NAMES"] = old_arr_names
+            watchdogs[:] = old_watchdogs
+            client_instances[:] = old_client_instances
+            client_instances_by_name.clear()
+            client_instances_by_name.update(old_clients_by_name)
+            app.config["CLIENT_INSTANCES"] = client_instances
+            app.config["CLIENT_INSTANCES_BY_NAME"] = client_instances_by_name
+            app.config["WATCHDOGS"] = watchdogs
+            app.config["CLIENT_HEALTH"] = old_health_clients
+            app.config["ARR_HEALTH"] = old_health_arr
+            raise
+        finally:
+            for lock in acquired_locks:
+                try:
+                    lock.release()
+                except RuntimeError:
+                    pass
+
+
 @app.route("/api/v1/config/restore", methods=["POST"])
 @require_apikey
 def api_config_restore():
@@ -1970,39 +2086,23 @@ def api_config_restore():
         os.replace(tmp_path, config_path)
         tmp_path = None
 
-        # Reload the in-memory config and watchdogs so restored settings apply now.
+        # Reload the in-memory config, Arr clients, download clients and
+        # watchdogs so restored settings apply now.
         new_config = load_config(config_path)
-        app.config["ENDARR_CONFIG"] = new_config
-        new_arr_clients, new_arr_names = _load_arr_clients(new_config)
-        app.config["ARR_CLIENTS"] = new_arr_clients
-        app.config["ARR_CLIENT_NAMES"] = new_arr_names
-        watchdog_cfg = new_config.get("watchdog", {}) or {}
-        try:
-            global_interval = int(watchdog_cfg.get("interval_seconds", 900))
-        except (TypeError, ValueError):
-            global_interval = 900
-        download_clients_cfg = new_config.get("download_clients", []) or []
-        for w in watchdogs:
-            w.config = new_config
-            w.arr_clients = new_arr_clients
-            client_cfg = None
-            for c in download_clients_cfg:
-                if c.get("name") == getattr(w, "name", None) or c.get("id") == getattr(w, "client_id", None):
-                    client_cfg = c
-                    break
-            interval = global_interval
-            if client_cfg and client_cfg.get("watchdog_interval") is not None:
-                try:
-                    interval = int(client_cfg.get("watchdog_interval"))
-                except (TypeError, ValueError):
-                    interval = global_interval
-            w.interval = interval
+        with _restore_lock:
+            _apply_runtime_config(new_config)
         return jsonify({"status": "ok", "message": "Config restored successfully."})
     except (OSError, RuntimeError, yaml.YAMLError, ValueError) as e:
         logger.exception("Config restore failed: %s", e)
         if pre_backup and os.path.exists(pre_backup):
             try:
                 shutil.copy2(pre_backup, config_path)
+                # Best-effort rollback of in-memory state to the previous file.
+                try:
+                    with _restore_lock:
+                        _apply_runtime_config(load_config(config_path))
+                except Exception:
+                    logger.exception("Failed to roll back in-memory config after restore failure")
             except (OSError, RuntimeError):
                 pass
         return jsonify({"error": str(e)}), 400

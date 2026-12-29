@@ -424,10 +424,20 @@ def _trigger_watchdog_scan(client_id: Optional[str] = None) -> None:
     """
     from flask import current_app
 
-    config = current_app.config.get("ENDARR_CONFIG", {}) or {}
-    if not config.get("webhook_driven_scans", True):
-        return
-    watchdogs = current_app.config.get("WATCHDOGS", []) or []
+    try:
+        from app import _restore_lock
+    except Exception:
+        _restore_lock = None
+    if _restore_lock is not None:
+        _restore_lock.acquire()
+    try:
+        config = current_app.config.get("ENDARR_CONFIG", {}) or {}
+        if not config.get("webhook_driven_scans", True):
+            return
+        watchdogs = list(current_app.config.get("WATCHDOGS", []) or [])
+    finally:
+        if _restore_lock is not None:
+            _restore_lock.release()
     targets = []
     if client_id:
         for w in watchdogs:
@@ -443,4 +453,9 @@ def _trigger_watchdog_scan(client_id: Optional[str] = None) -> None:
             logger.exception("{bold}Watchdog{reset} Webhook-triggered scan failed for {cyan}%s{reset}", getattr(w, "name", w))
 
     for w in targets:
+        # Avoid spawning a scan thread when one is already running for this
+        # watchdog (polling cycle, another webhook, or a manual scan).
+        lock = getattr(w, "_scan_lock", None)
+        if isinstance(lock, type(threading.Lock())) and lock.locked():
+            continue
         threading.Thread(target=_run, args=(w,), daemon=True).start()

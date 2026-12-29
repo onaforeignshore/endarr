@@ -230,7 +230,7 @@ class Watchdog:
         while not self._stop_event.is_set():
             try:
                 self._cycle()
-            except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SQLAlchemyError) as e:
+            except (RUNTIME_ERRORS + (SQLAlchemyError,)) as e:
                 self.logger.exception("{bold}Watchdog{reset} Cycle error: %s", e)
             self._stop_event.wait(self.interval)
 
@@ -798,7 +798,7 @@ class Watchdog:
                     )
                     db.add(tf)
                 self._delete_if_dangerous(db, download, files, name, grab)
-            except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SQLAlchemyError) as e:
+            except (RUNTIME_ERRORS + (SQLAlchemyError,)) as e:
                 self.logger.error("{bold}Watchdog{reset} File scan failed for {cyan}%s{reset}: %s", torrent_hash, e)
         else:
             self.logger.warning("{bold}Watchdog{reset} No matching grab for {cyan}%s{reset} – marking as ignored", name)
@@ -821,7 +821,7 @@ class Watchdog:
         """Process an existing torrent, committing once on success."""
         try:
             self._handle_existing_torrent_impl(db, torrent_info)
-        except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SQLAlchemyError):
+        except (RUNTIME_ERRORS + (SQLAlchemyError,)):
             db.rollback()
             raise
         else:
@@ -1082,7 +1082,7 @@ class Watchdog:
                         scan_grab = db.query(Grab).filter(Grab.id == download.grab_id).first()
                     if self._delete_if_dangerous(db, download, files, name, scan_grab):
                         return
-            except (OSError, ValueError, KeyError, TypeError, RuntimeError, AttributeError, SQLAlchemyError) as e:
+            except (RUNTIME_ERRORS + (SQLAlchemyError,)) as e:
                 self.logger.warning("{bold}Watchdog{reset} Could not fetch files for {cyan}%s{reset}: %s", name, e)
 
         # General Cleanup: Torrent Age
