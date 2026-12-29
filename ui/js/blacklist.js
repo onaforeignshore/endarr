@@ -345,7 +345,7 @@ export function initBlacklistPage() {
         const key = getApiKey()
         const ids = [...selectedIds]
         if (!ids.length) return
-        const confirmed = await confirmAction('data', `Remove ${ids.length} selected entr(y/ies) from the blacklist?`)
+        const confirmed = await confirmAction('data', `Remove ${ids.length} selected item(s) from the blacklist?`)
         if (!confirmed) return
         try {
             const resp = await fetch('/api/v1/blacklist/batch', {
