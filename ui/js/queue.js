@@ -48,12 +48,46 @@ function renderActions(hash, row) {
 export function initQueuePage() {
     consoleDebug('[Queue] Initialising')
 
+    const selectedHashes = new Set()
+
+    const updateBulkState = () => {
+        const count = selectedHashes.size
+        const counter = document.getElementById('queueBulkCount')
+        if (counter) counter.textContent = `${count} selected`
+        ;['queueBulkMarkImported', 'queueBulkDelete', 'queueBulkBlacklist'].forEach((id) => {
+            const btn = document.getElementById(id)
+            if (btn) btn.disabled = count === 0
+        })
+        const selectAll = document.querySelector('#queueTableContainer .bulk-select-all')
+        if (selectAll) {
+            const visible = dt.state.rows.map((r) => r.hash)
+            selectAll.checked = visible.length > 0 && visible.every((h) => selectedHashes.has(h))
+        }
+    }
+
     const dt = new DataTable({
         containerId: 'queueTableContainer',
         apiPath: '/api/v1/torrents',
         defaultFilters: { status: 'active' },
         filterConfig: { type: 'category' },
+        toolbarHeader: `<div class="bulk-actions" style="display:flex;gap:8px;align-items:center;margin-right:12px;">
+            <input type="checkbox" class="bulk-select-all" aria-label="Select all on page" />
+            <button id="queueBulkMarkImported" class="toolbar-btn" disabled><i class="fas fa-check-circle"></i> Mark as Imported</button>
+            <button id="queueBulkDelete" class="toolbar-btn" disabled><i class="fas fa-trash-alt"></i> Delete</button>
+            <button id="queueBulkBlacklist" class="toolbar-btn" disabled><i class="fas fa-ban"></i> Blacklist</button>
+            <span id="queueBulkCount" class="total-records">0 selected</span>
+        </div>`,
         columns: [
+            {
+                key: '_select',
+                headerHtml: '<input type="checkbox" class="bulk-select-all" aria-label="Select all on page">',
+                visible: true,
+                required: true,
+                sortable: false,
+                width: '30px',
+                html: true,
+                render: (v, row) => `<input type="checkbox" class="bulk-select-row" data-hash="${escapeHtml(row.hash)}" ${selectedHashes.has(row.hash) ? 'checked' : ''}>`,
+            },
             {
                 key: 'import_completed_at',
                 header: '',
@@ -146,6 +180,65 @@ export function initQueuePage() {
     })
 
     dt.init()
+
+    // Monkeypatch render to keep selection state in sync
+    const originalRender = dt._render.bind(dt)
+    dt._render = () => {
+        originalRender()
+        updateBulkState()
+    }
+
+    // Selection handlers
+    dt.elements.tbody.addEventListener('change', (e) => {
+        const cb = e.target.closest('.bulk-select-row')
+        if (!cb) return
+        const hash = cb.dataset.hash
+        if (cb.checked) selectedHashes.add(hash)
+        else selectedHashes.delete(hash)
+        updateBulkState()
+    })
+    dt.elements.thead.addEventListener('change', (e) => {
+        const cb = e.target.closest('.bulk-select-all')
+        if (!cb) return
+        if (cb.checked) dt.state.rows.forEach((r) => selectedHashes.add(r.hash))
+        else dt.state.rows.forEach((r) => selectedHashes.delete(r.hash))
+        dt._render()
+        updateBulkState()
+    })
+
+    const runBulk = async (endpoint, bodyExtra, label) => {
+        const key = getApiKey()
+        const hashes = [...selectedHashes]
+        if (!hashes.length) return
+        const confirmed = await confirmAction('data', `${label} ${hashes.length} selected torrent(s)?`)
+        if (!confirmed) return
+        try {
+            const resp = await fetch(endpoint, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Api-Key': key },
+                body: JSON.stringify({ hashes, ...bodyExtra }),
+            })
+            if (!resp.ok) {
+                const err = await resp.json().catch(() => ({}))
+                throw new Error(err.error || 'Failed')
+            }
+            showToast(`${label} complete`, 'success')
+            selectedHashes.clear()
+            dt.fetch()
+        } catch (err) {
+            showToast(`Error: ${err.message}`, 'error')
+        }
+    }
+
+    document.getElementById('queueBulkMarkImported')?.addEventListener('click', () =>
+        runBulk('/api/v1/torrents/batch-import', {}, 'Mark as imported')
+    )
+    document.getElementById('queueBulkDelete')?.addEventListener('click', () =>
+        runBulk('/api/v1/torrents/batch', {}, 'Delete')
+    )
+    document.getElementById('queueBulkBlacklist')?.addEventListener('click', () =>
+        runBulk('/api/v1/torrents/batch-blacklist', {}, 'Blacklist')
+    )
 
     // Delegated action handlers
     dt.elements.tbody.addEventListener('click', async (e) => {

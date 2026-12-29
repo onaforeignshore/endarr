@@ -1353,6 +1353,90 @@ def api_batch_delete_torrents():
 
     return jsonify({"status": "ok", "deleted_count": deleted, "failed_count": len(failed), "failed": failed})
 
+
+@app.route("/api/v1/torrents/batch-import", methods=["POST"])
+@require_apikey
+def api_batch_import_torrents():
+    """Mark multiple torrents as imported at once."""
+    data = request.get_json()
+    hashes = data.get("hashes", [])
+    if not hashes or not isinstance(hashes, list):
+        return jsonify({"error": "Missing or invalid 'hashes' list"}), 400
+
+    db = SessionLocal()
+    imported = 0
+    failed = []
+    for h in hashes:
+        try:
+            download = db.query(Download).filter(Download.hash == h).first()
+            if not download or download.deleted_at is not None:
+                failed.append({"hash": h, "error": "Not found or already deleted"})
+                continue
+            download.import_completed_at = time.time()
+            imported += 1
+        except (OSError, SQLAlchemyError) as e:
+            logger.exception("Batch import failed for %s", h)
+            failed.append({"hash": h, "error": str(e)})
+
+    try:
+        db.commit()
+    except (OSError, SQLAlchemyError) as e:
+        db.rollback()
+        return jsonify({"error": f"Database commit failed: {str(e)}"}), 500
+    finally:
+        db.close()
+
+    return jsonify({"status": "ok", "imported_count": imported, "failed_count": len(failed), "failed": failed})
+
+
+@app.route("/api/v1/torrents/batch-blacklist", methods=["POST"])
+@require_apikey
+def api_batch_blacklist_torrents():
+    """Add blacklist entries for multiple torrents at once."""
+    from utils.titles import is_blacklisted_match
+    data = request.get_json()
+    hashes = data.get("hashes", [])
+    if not hashes or not isinstance(hashes, list):
+        return jsonify({"error": "Missing or invalid 'hashes' list"}), 400
+
+    db = SessionLocal()
+    added = 0
+    skipped = 0
+    failed = []
+    try:
+        for h in hashes:
+            try:
+                download = db.query(Download).filter(Download.hash == h).first()
+                if not download:
+                    failed.append({"hash": h, "error": "Torrent not found"})
+                    continue
+                title = download.name or h
+                existing = next(
+                    (entry for entry in db.query(Blacklist).all() if is_blacklisted_match(title, entry.release_title)),
+                    None,
+                )
+                if existing:
+                    skipped += 1
+                    continue
+                entry = Blacklist(
+                    release_title=title,
+                    reason="manual",
+                    source="user",
+                    blocked_at=time.time(),
+                )
+                db.add(entry)
+                added += 1
+            except (OSError, SQLAlchemyError) as e:
+                logger.exception("Batch blacklist failed for %s", h)
+                failed.append({"hash": h, "error": str(e)})
+        db.commit()
+    except (OSError, SQLAlchemyError) as e:
+        db.rollback()
+        return jsonify({"error": f"Database commit failed: {str(e)}"}), 500
+    finally:
+        db.close()
+
+    return jsonify({"status": "ok", "added_count": added, "skipped_count": skipped, "failed_count": len(failed), "failed": failed})
 @app.route("/api/v1/history", methods=["GET"])
 @require_apikey
 def api_history():
@@ -1719,6 +1803,41 @@ def api_blacklist_delete():
         return jsonify({"status": "ok"}), 200
     finally:
         db.close()
+
+
+@app.route("/api/v1/blacklist/batch", methods=["DELETE"])
+@require_apikey
+def api_batch_delete_blacklist():
+    """Remove multiple blacklist entries at once."""
+    data = request.get_json()
+    ids = data.get("ids", [])
+    if not ids or not isinstance(ids, list):
+        return jsonify({"error": "Missing or invalid 'ids' list"}), 400
+
+    db = SessionLocal()
+    deleted = 0
+    failed = []
+    for entry_id in ids:
+        try:
+            entry = db.query(Blacklist).filter(Blacklist.id == entry_id).first()
+            if not entry:
+                failed.append({"id": entry_id, "error": "Not found"})
+                continue
+            db.delete(entry)
+            deleted += 1
+        except (OSError, SQLAlchemyError) as e:
+            logger.exception("Batch blacklist delete failed for %s", entry_id)
+            failed.append({"id": entry_id, "error": str(e)})
+
+    try:
+        db.commit()
+    except (OSError, SQLAlchemyError) as e:
+        db.rollback()
+        return jsonify({"error": f"Database commit failed: {str(e)}"}), 500
+    finally:
+        db.close()
+
+    return jsonify({"status": "ok", "deleted_count": deleted, "failed_count": len(failed), "failed": failed})
 
 @app.route("/api/v1/restart_watchdog", methods=["POST"])
 @require_apikey

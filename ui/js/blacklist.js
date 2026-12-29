@@ -197,13 +197,43 @@ function renderActions(id) {
 export function initBlacklistPage() {
     consoleDebug('[Blacklist] Initialising')
 
+    const selectedIds = new Set()
+
+    const updateBulkState = () => {
+        const count = selectedIds.size
+        const counter = document.getElementById('blacklistBulkCount')
+        if (counter) counter.textContent = `${count} selected`
+        const btn = document.getElementById('blacklistBulkDelete')
+        if (btn) btn.disabled = count === 0
+        const selectAll = document.querySelector('#blacklistTableContainer .bulk-select-all')
+        if (selectAll) {
+            const visible = dt.state.rows.map((r) => r.id)
+            selectAll.checked = visible.length > 0 && visible.every((id) => selectedIds.has(id))
+        }
+    }
+
     const dt = new DataTable({
         containerId: 'blacklistTableContainer',
         apiPath: '/api/v1/blacklist',
         defaultFilters: {},
         filterConfig: false,
         addButton: { text: 'Add Entry', onClick: () => openAddBlacklistModal() },
+        toolbarHeader: `<div class="bulk-actions" style="display:flex;gap:8px;align-items:center;margin-right:12px;">
+            <input type="checkbox" class="bulk-select-all" aria-label="Select all on page" />
+            <button id="blacklistBulkDelete" class="toolbar-btn" disabled><i class="fas fa-trash-alt"></i> Remove</button>
+            <span id="blacklistBulkCount" class="total-records">0 selected</span>
+        </div>`,
         columns: [
+            {
+                key: '_select',
+                headerHtml: '<input type="checkbox" class="bulk-select-all" aria-label="Select all on page">',
+                visible: true,
+                required: true,
+                sortable: false,
+                width: '30px',
+                html: true,
+                render: (v, row) => `<input type="checkbox" class="bulk-select-row" data-id="${escapeHtml(String(row.id))}" ${selectedIds.has(row.id) ? 'checked' : ''}>`,
+            },
             {
                 key: 'release_title',
                 header: 'Release Title',
@@ -275,6 +305,53 @@ export function initBlacklistPage() {
         },
     })
     dt.init()
+
+    const originalRender = dt._render.bind(dt)
+    dt._render = () => {
+        originalRender()
+        updateBulkState()
+    }
+
+    dt.elements.tbody.addEventListener('change', (e) => {
+        const cb = e.target.closest('.bulk-select-row')
+        if (!cb) return
+        const id = parseInt(cb.dataset.id, 10)
+        if (cb.checked) selectedIds.add(id)
+        else selectedIds.delete(id)
+        updateBulkState()
+    })
+    dt.elements.thead.addEventListener('change', (e) => {
+        const cb = e.target.closest('.bulk-select-all')
+        if (!cb) return
+        if (cb.checked) dt.state.rows.forEach((r) => selectedIds.add(r.id))
+        else dt.state.rows.forEach((r) => selectedIds.delete(r.id))
+        dt._render()
+        updateBulkState()
+    })
+
+    document.getElementById('blacklistBulkDelete')?.addEventListener('click', async () => {
+        const key = getApiKey()
+        const ids = [...selectedIds]
+        if (!ids.length) return
+        const confirmed = await confirmAction('data', `Remove ${ids.length} selected entr(y/ies) from the blacklist?`)
+        if (!confirmed) return
+        try {
+            const resp = await fetch('/api/v1/blacklist/batch', {
+                method: 'DELETE',
+                headers: { 'Content-Type': 'application/json', 'X-Api-Key': key },
+                body: JSON.stringify({ ids }),
+            })
+            if (!resp.ok) {
+                const err = await resp.json().catch(() => ({}))
+                throw new Error(err.error || 'Failed')
+            }
+            showToast('Entries removed', 'success')
+            selectedIds.clear()
+            dt.fetch()
+        } catch (err) {
+            showToast(`Error: ${err.message}`, 'error')
+        }
+    })
 
     dt.elements.tbody.addEventListener('click', async (e) => {
         const btn = e.target.closest('.delete-blacklist')

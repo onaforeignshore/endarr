@@ -560,7 +560,8 @@ export class DataTable {
                             ? ' sorted-asc'
                             : ' sorted-desc'
                         : '')
-                return `<th scope="col" data-key="${col.key}" class="${sortClass} ${col.className || ''}" style="${col.width ? `width:${col.width}` : ''}">${escapeHtml(col.header)}</th>`
+                const headerContent = col.headerHtml ? col.headerHtml : escapeHtml(col.header)
+                return `<th scope="col" data-key="${col.key}" class="${sortClass} ${col.className || ''}" style="${col.width ? `width:${col.width}` : ''}">${headerContent}</th>`
             })
             .join('')
 

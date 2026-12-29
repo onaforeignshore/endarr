@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+
+- **Bulk actions on queue and blacklist** – checkboxes and select-all on the current page, with bulk Mark as Imported, Delete and Blacklist on the queue page and bulk Remove on the blacklist page. Backed by batch endpoints for import, blacklist and removal.
+
 ### Fixed
 
 - **Reappearing torrents no longer inherit stale timers** – when a previously deleted torrent reappeared in the download client, Endarr cleared `deleted_at` but kept the old `availability_zero_since` and `speed_below_threshold_since` values, so it could be deleted within seconds of re-adding. Those timers are now reset on reappearance, and the new torrent starts a fresh availability/speed window.
