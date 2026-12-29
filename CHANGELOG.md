@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-29
+
 ### Added
 
 - **Bulk actions on queue and blacklist** – checkboxes and select-all on the current page, with bulk Mark as Imported, Delete and Blacklist on the queue page and bulk Remove on the blacklist page. Backed by batch endpoints for import, blacklist and removal.
@@ -8,6 +10,11 @@
 
 - **Reappearing torrents no longer inherit stale timers** – when a previously deleted torrent reappeared in the download client, Endarr cleared `deleted_at` but kept the old `availability_zero_since` and `speed_below_threshold_since` values, so it could be deleted within seconds of re-adding. Those timers are now reset on reappearance, and the new torrent starts a fresh availability/speed window.
 - **Blacklist matching handles truncated *Arr titles** – Sonarr can send an ellipsis-truncated `releaseTitle` that no longer equals the full blacklisted title, so a blacklisted release could be re-grabbed. Blacklist matching now recognises truncated titles and matches them by their normalised prefix, while still keeping distinct scene groups separate for complete titles.
+
+### Changed
+
+- **Hide empty selection counter** – the "N selected" label on the queue and blacklist pages now hides together with the bulk action buttons when nothing is selected, instead of showing "0 selected".
+
 
 ## [0.3.0] - 2026-12-29
 
