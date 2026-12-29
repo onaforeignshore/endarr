@@ -56,7 +56,7 @@ export function initQueuePage() {
         if (counter) counter.textContent = `${count} selected`
         ;['queueBulkMarkImported', 'queueBulkDelete', 'queueBulkBlacklist', 'queueBulkClear'].forEach((id) => {
             const btn = document.getElementById(id)
-            if (btn) btn.disabled = count === 0
+            if (btn) { btn.disabled = count === 0; btn.style.display = count > 0 ? '' : 'none' }
         })
         const selectAll = document.querySelector('#queueTableContainer .bulk-select-all')
         if (selectAll) {
@@ -70,11 +70,14 @@ export function initQueuePage() {
         apiPath: '/api/v1/torrents',
         defaultFilters: { status: 'active' },
         filterConfig: { type: 'category' },
+        showRefresh: false,
         toolbarHeader: `<div class="bulk-actions" style="display:flex;gap:8px;align-items:center;margin-right:12px;">
-            <button id="queueBulkMarkImported" class="toolbar-btn" disabled><i class="fas fa-check-circle"></i> Mark as Imported</button>
-            <button id="queueBulkDelete" class="toolbar-btn" disabled><i class="fas fa-trash-alt"></i> Delete</button>
-            <button id="queueBulkBlacklist" class="toolbar-btn" disabled><i class="fas fa-ban"></i> Blacklist</button>
-            <button id="queueBulkClear" class="toolbar-btn" disabled><i class="fas fa-xmark"></i> Clear selection</button>
+            <button id="queueRefreshBtn" class="toolbar-btn"><i class="fas fa-arrows-rotate"></i> Refresh</button>
+            <div class="toolbar-separator"></div>
+            <button id="queueBulkMarkImported" class="toolbar-btn" disabled style="display:none"><i class="fas fa-check-circle"></i> Mark as Imported</button>
+            <button id="queueBulkDelete" class="toolbar-btn" disabled style="display:none"><i class="fas fa-trash-alt"></i> Delete</button>
+            <button id="queueBulkBlacklist" class="toolbar-btn" disabled style="display:none"><i class="fas fa-ban"></i> Blacklist</button>
+            <button id="queueBulkClear" class="toolbar-btn" disabled style="display:none"><i class="fas fa-xmark"></i> Clear selection</button>
             <span id="queueBulkCount" class="total-records">0 selected</span>
         </div>`,
         columns: [
@@ -244,6 +247,7 @@ export function initQueuePage() {
         dt._render()
         updateBulkState()
     })
+    document.getElementById('queueRefreshBtn')?.addEventListener('click', () => dt.fetch())
 
     // Delegated action handlers
     dt.elements.tbody.addEventListener('click', async (e) => {

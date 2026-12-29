@@ -204,9 +204,14 @@ export function initBlacklistPage() {
         const counter = document.getElementById('blacklistBulkCount')
         if (counter) counter.textContent = `${count} selected`
         const btn = document.getElementById('blacklistBulkDelete')
-        if (btn) btn.disabled = count === 0
+        if (btn) { btn.disabled = count === 0; btn.style.display = count > 0 ? '' : 'none' }
         const clearBtn = document.getElementById('blacklistBulkClear')
-        if (clearBtn) clearBtn.disabled = count === 0
+        if (clearBtn) { clearBtn.disabled = count === 0; clearBtn.style.display = count > 0 ? '' : 'none' }
+        const sepRemove = document.getElementById('blacklistSepRemove')
+        if (sepRemove) sepRemove.style.display = count > 0 ? '' : 'none'
+        // Keep a separator before Add Entry only when remove group is shown
+        const sepAdd = document.getElementById('blacklistSepAdd')
+        if (sepAdd) sepAdd.style.display = count > 0 ? '' : 'none'
         const selectAll = document.querySelector('#blacklistTableContainer .bulk-select-all')
         if (selectAll) {
             const visible = dt.state.rows.map((r) => r.id)
@@ -219,10 +224,15 @@ export function initBlacklistPage() {
         apiPath: '/api/v1/blacklist',
         defaultFilters: {},
         filterConfig: false,
-        addButton: { text: 'Add Entry', onClick: () => openAddBlacklistModal() },
+        showRefresh: false,
+        addButton: null,
         toolbarHeader: `<div class="bulk-actions" style="display:flex;gap:8px;align-items:center;margin-right:12px;">
-            <button id="blacklistBulkDelete" class="toolbar-btn" disabled><i class="fas fa-trash-alt"></i> Remove</button>
-            <button id="blacklistBulkClear" class="toolbar-btn" disabled><i class="fas fa-xmark"></i> Clear selection</button>
+            <button id="blacklistRefreshBtn" class="toolbar-btn"><i class="fas fa-arrows-rotate"></i> Refresh</button>
+            <div class="toolbar-separator" id="blacklistSepRemove"></div>
+            <button id="blacklistBulkDelete" class="toolbar-btn" disabled style="display:none"><i class="fas fa-trash-alt"></i> Remove</button>
+            <button id="blacklistBulkClear" class="toolbar-btn" disabled style="display:none"><i class="fas fa-xmark"></i> Clear selection</button>
+            <div class="toolbar-separator" id="blacklistSepAdd"></div>
+            <button id="blacklistAddEntryBtn" class="toolbar-btn"><i class="fas fa-plus"></i> Add Entry</button>
             <span id="blacklistBulkCount" class="total-records">0 selected</span>
         </div>`,
         columns: [
@@ -360,6 +370,8 @@ export function initBlacklistPage() {
         dt._render()
         updateBulkState()
     })
+    document.getElementById('blacklistRefreshBtn')?.addEventListener('click', () => dt.fetch())
+    document.getElementById('blacklistAddEntryBtn')?.addEventListener('click', () => openAddBlacklistModal())
 
     dt.elements.tbody.addEventListener('click', async (e) => {
         const btn = e.target.closest('.delete-blacklist')
