@@ -220,7 +220,7 @@ export class DataTable {
             this.elements.tbody.addEventListener('click', (e) => {
                 const row = e.target.closest('tr[data-index]')
                 if (!row) return
-                if (e.target.closest('button, a')) return
+                if (e.target.closest('button, a, input, label')) return
                 const index = parseInt(row.dataset.index, 10)
                 if (!isNaN(index) && this.state.rows[index]) {
                     this._openDetailModal(this.state.rows[index])
