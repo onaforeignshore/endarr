@@ -1,6 +1,7 @@
 """Release title normalisation utilities."""
 
 import re
+from typing import Optional
 
 # Common scene groups that often appear as "-GROUP" at the end
 SCENE_GROUPS = r'\b(?:EVO|TGx|RARBG|NTb|NTG|ETHEL|EDITH|AMZN|TEPES|YTS|MX|YIFY|RZeroX|PSA|OFT|COiN|KOMPOST|SPAMnEGGS|WhiteHat)\b'
@@ -81,3 +82,63 @@ def normalize_release_title(title: str) -> str:
     title = re.sub(r'\s+', ' ', title)
 
     return title.strip().lower()
+
+
+def _is_truncated_title(title: str) -> bool:
+    """Return True if a title looks like an *Arr-truncated release title.
+
+    Sonarr (and sometimes Radarr/Lidarr) shorten long release titles in
+    webhook payloads and append an ellipsis (``...`` or ``…``). Such a
+    title is a prefix of the full release title rather than a complete one.
+    """
+    if not title:
+        return False
+    stripped = title.rstrip()
+    return stripped.endswith("...") or stripped.endswith("…")
+
+
+def _strip_truncation_marker(title: str) -> str:
+    """Remove a trailing ellipsis from a (possibly truncated) title."""
+    stripped = (title or "").rstrip()
+    while stripped.endswith("...") or stripped.endswith("…"):
+        if stripped.endswith("..."):
+            stripped = stripped[:-3].rstrip()
+        else:
+            stripped = stripped[:-1].rstrip()
+    return stripped
+
+
+def is_blacklisted_match(incoming_title: Optional[str], blacklisted_title: Optional[str]) -> bool:
+    """Decide whether an incoming release title matches a blacklist entry.
+
+    Full titles are compared case-insensitively on their raw form, so two
+    different scene groups are not collapsed into one. A title that is
+    truncated (ends in an ellipsis) is matched by its normalised prefix
+    against the blacklist entry, which closes the gap where a blacklisted
+    release could be re-grabbed under Sonarr's shortened ``releaseTitle``.
+    """
+    incoming_raw = (incoming_title or "").strip()
+    blacklisted_raw = (blacklisted_title or "").strip()
+    if not incoming_raw or not blacklisted_raw:
+        return False
+
+    # Exact, case-insensitive match for complete titles.
+    if incoming_raw.lower() == blacklisted_raw.lower():
+        return True
+
+    truncated = _is_truncated_title(incoming_raw) or _is_truncated_title(blacklisted_raw)
+    if not truncated:
+        return False
+
+    incoming_core = normalize_release_title(_strip_truncation_marker(incoming_raw))
+    blacklisted_core = normalize_release_title(_strip_truncation_marker(blacklisted_raw))
+    if not incoming_core or not blacklisted_core:
+        return False
+    # Require a meaningful prefix to avoid matching on tiny fragments.
+    if min(len(incoming_core), len(blacklisted_core)) < 8:
+        return False
+    return (
+        incoming_core == blacklisted_core
+        or incoming_core.startswith(blacklisted_core)
+        or blacklisted_core.startswith(incoming_core)
+    )

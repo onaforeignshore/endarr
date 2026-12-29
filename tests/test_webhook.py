@@ -95,6 +95,21 @@ def test_webhook_grab_blacklisted(client, db_session):
     assert resp.json == {"status": "blacklisted"}
 
 
+def test_webhook_grab_blacklisted_truncated_title(client, db_session):
+    """A blacklisted full release title also blocks a truncated *Arr title."""
+    blacklist = Blacklist(release_title="Married.at.First.Sight.S14E05.Its.Not.a.Shore.Thing.720p.WEB.h264-KOMPOST[TGx]", reason="test", blocked_at=123)
+    db_session.add(blacklist)
+    db_session.commit()
+    payload = {
+        "eventType": "Grab",
+        "movie": {"id": 123},
+        "release": {"releaseTitle": "Married.at.First.Sight.S14E05.Its.Not.a.Shore.Thing.720p.WEB.h264..."}
+    }
+    resp = client.post("/arr?apikey=testkey", json=payload)
+    assert resp.status_code == 200
+    assert resp.json == {"status": "blacklisted"}
+
+
 def test_webhook_download(client, db_session, mocker):
     """Test Download event marks import_completed_at."""
     # Insert a download

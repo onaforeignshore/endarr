@@ -38,7 +38,7 @@ from services.rtorrent import RTorrentClient
 from services.transmission import TransmissionClient
 from services.utorrent import UTorrentClient
 from services.watchdog import Watchdog, RUNTIME_ERRORS
-from sqlalchemy import func, text
+from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from utils.logging import setup_logging
 from utils.time_utils import format_duration
@@ -1529,13 +1529,13 @@ def api_grabs():
         offset = request.args.get("offset", default=0, type=int)
         total = query.count()
         items = query.offset(offset).limit(limit).all()
-        blacklisted_titles = set((b.release_title or "").strip().lower() for b in db.query(Blacklist.release_title).all())
+        from utils.titles import is_blacklisted_match
+        blacklist_entries = db.query(Blacklist.release_title).all()
         matched_grab_ids = set(d.grab_id for d in db.query(Download.grab_id).filter(Download.grab_id.isnot(None)).all())
         result = []
         for g in items:
-            normalized_title = g.release_title.strip().lower()
             status = "pending"
-            if normalized_title in blacklisted_titles:
+            if any(is_blacklisted_match(g.release_title, b.release_title) for b in blacklist_entries):
                 status = "blacklisted"
             elif g.id in matched_grab_ids:
                 status = "matched"
@@ -1680,7 +1680,9 @@ def api_blacklist_add():
         return jsonify({"error": "Missing release_title"}), 400
     db = SessionLocal()
     try:
-        existing = db.query(Blacklist).filter(func.lower(Blacklist.release_title) == release_title.lower()).first()
+        from utils.titles import is_blacklisted_match
+        candidates = db.query(Blacklist).all()
+        existing = next((entry for entry in candidates if is_blacklisted_match(release_title, entry.release_title)), None)
         if existing:
             return jsonify({"error": "Already blacklisted"}), 409
         bl = Blacklist(

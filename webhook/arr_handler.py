@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Optional
 from config_loader import get_policy_for_torrent
 from flask import current_app, jsonify, request
 from models.blacklist import Blacklist
-from sqlalchemy import func
+from utils.titles import is_blacklisted_match
 from models.database import SessionLocal
 from models.downloads import Download
 from models.grabs import Grab
@@ -142,10 +142,13 @@ def handle_grab(data: Dict[str, Any]):
 
     db = SessionLocal()
     try:
-        blacklisted = db.query(Blacklist).filter(
-            func.lower(Blacklist.release_title) == (release_title or "").lower(),
+        candidates = db.query(Blacklist).filter(
             (Blacklist.arr_name == arr_name) | (Blacklist.arr_name.is_(None))
-        ).first()
+        ).all()
+        blacklisted = next(
+            (entry for entry in candidates if is_blacklisted_match(release_title, entry.release_title)),
+            None,
+        )
         if blacklisted:
             logger.info("{bold}Grab{reset} {yellow}[BLOCKED]{reset} Release {cyan}%s{reset} is blacklisted (reason=%s). Ignoring.",
                         release_title, blacklisted.reason)

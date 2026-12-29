@@ -71,3 +71,28 @@ def test_conservative_preserves_space_tokens():
 def test_provider_preserved_even_dash_attached():
     assert n("Movie 2024 720p WEB h264-HULU") == "movie 2024 720p web h264 hulu"
     assert n("Movie 2024 720p WEB h264-BAE") == "movie 2024 720p web h264"
+
+
+from utils.titles import is_blacklisted_match
+
+
+def test_blacklisted_match_exact_case_insensitive():
+    assert is_blacklisted_match("Test.Movie.2024.1080p", "test.movie.2024.1080p") is True
+
+
+def test_blacklisted_match_truncated_incoming():
+    assert is_blacklisted_match(
+        "Married.at.First.Sight.S14E05.Its.Not.a.Shore.Thing.720p.WEB.h264...",
+        "Married.at.First.Sight.S14E05.Its.Not.a.Shore.Thing.720p.WEB.h264-KOMPOST[TGx]",
+    ) is True
+
+
+def test_blacklisted_match_full_titles_different_groups_not_collapsed():
+    assert is_blacklisted_match(
+        "Movie.2024.1080p-GROUP1",
+        "Movie.2024.1080p-GROUP2",
+    ) is False
+
+
+def test_blacklisted_match_short_fragment_rejected():
+    assert is_blacklisted_match("Movie...", "Movie.2024.1080p") is False
