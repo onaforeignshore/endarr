@@ -354,8 +354,11 @@ export function initBlacklistPage() {
                 body: JSON.stringify({ ids }),
             })
             if (!resp.ok) {
-                const err = await resp.json().catch(() => ({}))
-                throw new Error(err.error || 'Failed')
+                const text = await resp.text().catch(() => '')
+                let err = {}
+                try { err = JSON.parse(text) } catch (e) {}
+                console.error('Blacklist batch delete failed', resp.status, text)
+                throw new Error(err.error || `Failed (${resp.status})`)
             }
             showToast('Entries removed', 'success')
             selectedIds.clear()
