@@ -54,7 +54,7 @@ export function initQueuePage() {
         const count = selectedHashes.size
         const counter = document.getElementById('queueBulkCount')
         if (counter) counter.textContent = `${count} selected`
-        ;['queueBulkMarkImported', 'queueBulkDelete', 'queueBulkBlacklist'].forEach((id) => {
+        ;['queueBulkMarkImported', 'queueBulkDelete', 'queueBulkBlacklist', 'queueBulkClear'].forEach((id) => {
             const btn = document.getElementById(id)
             if (btn) btn.disabled = count === 0
         })
@@ -74,6 +74,7 @@ export function initQueuePage() {
             <button id="queueBulkMarkImported" class="toolbar-btn" disabled><i class="fas fa-check-circle"></i> Mark as Imported</button>
             <button id="queueBulkDelete" class="toolbar-btn" disabled><i class="fas fa-trash-alt"></i> Delete</button>
             <button id="queueBulkBlacklist" class="toolbar-btn" disabled><i class="fas fa-ban"></i> Blacklist</button>
+            <button id="queueBulkClear" class="toolbar-btn" disabled><i class="fas fa-xmark"></i> Clear selection</button>
             <span id="queueBulkCount" class="total-records">0 selected</span>
         </div>`,
         columns: [
@@ -238,6 +239,11 @@ export function initQueuePage() {
     document.getElementById('queueBulkBlacklist')?.addEventListener('click', () =>
         runBulk('/api/v1/torrents/batch-blacklist', {}, 'Blacklist')
     )
+    document.getElementById('queueBulkClear')?.addEventListener('click', () => {
+        selectedHashes.clear()
+        dt._render()
+        updateBulkState()
+    })
 
     // Delegated action handlers
     dt.elements.tbody.addEventListener('click', async (e) => {

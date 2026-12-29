@@ -205,6 +205,8 @@ export function initBlacklistPage() {
         if (counter) counter.textContent = `${count} selected`
         const btn = document.getElementById('blacklistBulkDelete')
         if (btn) btn.disabled = count === 0
+        const clearBtn = document.getElementById('blacklistBulkClear')
+        if (clearBtn) clearBtn.disabled = count === 0
         const selectAll = document.querySelector('#blacklistTableContainer .bulk-select-all')
         if (selectAll) {
             const visible = dt.state.rows.map((r) => r.id)
@@ -220,6 +222,7 @@ export function initBlacklistPage() {
         addButton: { text: 'Add Entry', onClick: () => openAddBlacklistModal() },
         toolbarHeader: `<div class="bulk-actions" style="display:flex;gap:8px;align-items:center;margin-right:12px;">
             <button id="blacklistBulkDelete" class="toolbar-btn" disabled><i class="fas fa-trash-alt"></i> Remove</button>
+            <button id="blacklistBulkClear" class="toolbar-btn" disabled><i class="fas fa-xmark"></i> Clear selection</button>
             <span id="blacklistBulkCount" class="total-records">0 selected</span>
         </div>`,
         columns: [
@@ -350,6 +353,12 @@ export function initBlacklistPage() {
         } catch (err) {
             showToast(`Error: ${err.message}`, 'error')
         }
+    })
+
+    document.getElementById('blacklistBulkClear')?.addEventListener('click', () => {
+        selectedIds.clear()
+        dt._render()
+        updateBulkState()
     })
 
     dt.elements.tbody.addEventListener('click', async (e) => {
