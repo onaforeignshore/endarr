@@ -53,7 +53,10 @@ export function initQueuePage() {
     const updateBulkState = () => {
         const count = selectedHashes.size
         const counter = document.getElementById('queueBulkCount')
-        if (counter) counter.textContent = `${count} selected`
+        if (counter) {
+            counter.textContent = `${count} selected`
+            counter.style.display = count > 0 ? '' : 'none'
+        }
         ;['queueBulkMarkImported', 'queueBulkDelete', 'queueBulkBlacklist', 'queueBulkClear'].forEach((id) => {
             const btn = document.getElementById(id)
             if (btn) { btn.disabled = count === 0; btn.style.display = count > 0 ? '' : 'none' }
@@ -78,7 +81,7 @@ export function initQueuePage() {
             <button id="queueBulkDelete" class="toolbar-btn" disabled style="display:none"><i class="fas fa-trash-alt"></i> Delete</button>
             <button id="queueBulkBlacklist" class="toolbar-btn" disabled style="display:none"><i class="fas fa-ban"></i> Blacklist</button>
             <button id="queueBulkClear" class="toolbar-btn" disabled style="display:none"><i class="fas fa-xmark"></i> Clear selection</button>
-            <span id="queueBulkCount" class="total-records">0 selected</span>
+            <span id="queueBulkCount" class="total-records" style="display:none">0 selected</span>
         </div>`,
         columns: [
             {

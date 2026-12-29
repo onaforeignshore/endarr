@@ -202,7 +202,10 @@ export function initBlacklistPage() {
     const updateBulkState = () => {
         const count = selectedIds.size
         const counter = document.getElementById('blacklistBulkCount')
-        if (counter) counter.textContent = `${count} selected`
+        if (counter) {
+            counter.textContent = `${count} selected`
+            counter.style.display = count > 0 ? '' : 'none'
+        }
         const btn = document.getElementById('blacklistBulkDelete')
         if (btn) { btn.disabled = count === 0; btn.style.display = count > 0 ? '' : 'none' }
         const clearBtn = document.getElementById('blacklistBulkClear')
@@ -233,7 +236,7 @@ export function initBlacklistPage() {
             <button id="blacklistBulkClear" class="toolbar-btn" disabled style="display:none"><i class="fas fa-xmark"></i> Clear selection</button>
             <div class="toolbar-separator" id="blacklistSepAdd"></div>
             <button id="blacklistAddEntryBtn" class="toolbar-btn"><i class="fas fa-plus"></i> Add Entry</button>
-            <span id="blacklistBulkCount" class="total-records">0 selected</span>
+            <span id="blacklistBulkCount" class="total-records" style="display:none">0 selected</span>
         </div>`,
         columns: [
             {
