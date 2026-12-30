@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-30
+
+### Security
+
+- **Patched CVE-listed dependencies** – pinned the Docker base image to Python 3.12 on Alpine 3.25 and pinned Werkzeug 3.1.9, Mako 1.4.3, certifi 2026.11.20 and urllib3 2.8.1. No application code changes were needed.
+
 ## [0.3.1] - 2026-12-29
 
 ### Added
