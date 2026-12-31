@@ -95,6 +95,20 @@ class Watchdog:
         """Start the watchdog thread."""
         if self.thread and self.thread.is_alive():
             return
+        # Reset cached dangerous-file verdicts so config changes (e.g. new
+        # dangerous extensions) are re-evaluated on the next scan.
+        try:
+            db = SessionLocal()
+            try:
+                if self.client_id:
+                    db.query(Download).filter(Download.client_id == self.client_id).update({"dangerous_files": 0})
+                else:
+                    db.query(Download).update({"dangerous_files": 0})
+                db.commit()
+            finally:
+                db.close()
+        except (RuntimeError, SQLAlchemyError) as e:
+            self.logger.warning("{bold}Watchdog{reset} Could not reset dangerous-file cache on start: %s", e)
         self._stop_event.clear()
         self.thread = threading.Thread(target=self._run, daemon=False)
         self.thread.start()
@@ -1066,7 +1080,16 @@ class Watchdog:
         # Ensure file list exists, and re-scan unchecked torrents: the initial
         # pre-emptive scan may have failed, or files may only now be visible.
         files_exist = db.query(TorrentFile).filter(TorrentFile.hash == torrent_hash).first()
-        if not files_exist or download.dangerous_files == 0:
+        # Re-scan torrents that are not yet blocked, including ones previously
+        # marked clean when their stored file list now contains a dangerous file.
+        has_dangerous_row = (
+            files_exist is not None
+            and db.query(TorrentFile)
+            .filter(TorrentFile.hash == torrent_hash, TorrentFile.is_dangerous.is_(True))
+            .first()
+            is not None
+        )
+        if not files_exist or download.dangerous_files == 0 or (download.dangerous_files == 1 and has_dangerous_row):
             try:
                 files = self._cached_get_torrent_files(torrent_hash)
                 dangerous_exts = self.config.get("dangerous_extensions", [])
@@ -1081,7 +1104,27 @@ class Watchdog:
                         )
                         db.add(tf)
                     self.logger.debug("{bold}Watchdog{reset} Fetched file list for existing torrent {cyan}%s{reset}", name)
-                if download.dangerous_files == 0:
+                else:
+                    # Refresh stored verdicts so config changes are reflected.
+                    existing = {
+                        tf.file_path: tf
+                        for tf in db.query(TorrentFile).filter(TorrentFile.hash == torrent_hash).all()
+                    }
+                    for f in files:
+                        path = f.get("name", "")
+                        if path in existing:
+                            existing[path].is_dangerous = has_dangerous_files([f], dangerous_exts)
+                            existing[path].file_size = f.get("size", existing[path].file_size)
+                            existing[path].progress = f.get("progress", existing[path].progress)
+                        else:
+                            db.add(TorrentFile(
+                                hash=torrent_hash,
+                                file_path=path,
+                                file_size=f.get("size", 0),
+                                progress=f.get("progress", 0.0),
+                                is_dangerous=has_dangerous_files([f], dangerous_exts),
+                            ))
+                if download.dangerous_files in (0, 1):
                     scan_grab = None
                     if download.grab_id:
                         scan_grab = db.query(Grab).filter(Grab.id == download.grab_id).first()

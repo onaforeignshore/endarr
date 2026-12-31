@@ -720,7 +720,16 @@ def api_post_config():
     # Restore redacted secrets from the stored config
     unredact_config_secrets(new_config)
     try:
+        old_extensions = get_config().get("dangerous_extensions", [])
         save_config(new_config)
+        if new_config.get("dangerous_extensions", []) != old_extensions:
+            # Re-evaluate cached dangerous-file verdicts with the new list.
+            db = SessionLocal()
+            try:
+                db.query(Download).update({"dangerous_files": 0})
+                db.commit()
+            finally:
+                db.close()
         logger.info("{bold}API{reset} {green}[SUCCESS]{reset} Config updated by %s", request.remote_addr)
         return jsonify({"status": "ok"}), 200
     except (OSError, ValueError, KeyError, yaml.YAMLError) as e:
